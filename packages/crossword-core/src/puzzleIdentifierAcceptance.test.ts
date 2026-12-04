@@ -10,6 +10,7 @@ describe("#351 퍼즐 식별자 문자열 인수조건", () => {
   const webApp = read("src/App.tsx");
   const mobileApp = read("apps/mobile/App.tsx");
   const webRepository = read("src/adapters/staticPuzzleRepository.ts");
+  const localRepository = read("packages/crossword-core/src/localPuzzleRepository.ts");
   const gameAnalyticsTests = read(
     "packages/crossword-core/src/gameAnalytics.test.mts",
   );
@@ -39,11 +40,12 @@ describe("#351 퍼즐 식별자 문자열 인수조건", () => {
     }
   });
 
-  it("AC-4: Web·mobile 원격 manifest와 puzzle loader가 런타임 ID를 정규화한다", () => {
+  it("AC-4: 구버전 manifest와 세 마켓의 로컬 캐시 loader가 런타임 ID를 정규화한다", () => {
     assert.match(webRepository, /normalizePuzzleManifestIdentifiers/);
     assert.match(webRepository, /normalizePuzzleIdentifiers/);
-    assert.match(mobileApp, /normalizePuzzleManifestIdentifiers/);
-    assert.match(mobileApp, /normalizePuzzleIdentifiers/);
+    assert.match(localRepository, /normalizePuzzleIdentifiers/);
+    assert.match(webApp, /createLocalPuzzleRepository/);
+    assert.match(mobileApp, /createLocalPuzzleRepository/);
   });
 
   it("AC-5·6: core 단위 테스트와 Web 통합 테스트가 숫자형 ID의 문자열 적재를 검증한다", () => {

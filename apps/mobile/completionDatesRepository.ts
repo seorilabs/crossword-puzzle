@@ -1,5 +1,6 @@
 import { contentDate } from '../../packages/crossword-core/src/dailyLanguage';
 import {
+  isFreePuzzleId,
   puzzleLanguage,
   type ContentLanguage,
 } from '../../packages/crossword-core/src/dailyLanguage';
@@ -22,7 +23,7 @@ export type MobileCompletionDatesRepository = {
   migrateCompletionDatesIfNeeded(input: {
     archiveRecords: ReadonlyArray<{
       completedAt: string | undefined;
-      puzzle: { date: string; language?: ContentLanguage };
+      puzzle: { date: string; language?: ContentLanguage; puzzleId?: string };
     }>;
   }): Promise<string[]>;
 };
@@ -93,15 +94,11 @@ export function createMobileCompletionDatesRepository({
       return [];
     }
     try {
-      const keys = (await storage.getAllKeys()).filter(
-        candidate =>
-          candidate.startsWith(MISSION_KEY_PREFIX) &&
-          (candidate
-            .slice(MISSION_KEY_PREFIX.length)
-            .split(':')[1]
-            ?.startsWith('en-') ?? false) ===
-            (language === 'en'),
-      );
+      const keys = (await storage.getAllKeys()).filter(candidate => {
+        if (!candidate.startsWith(MISSION_KEY_PREFIX)) return false;
+        const puzzleId = candidate.slice(MISSION_KEY_PREFIX.length).split(':')[1];
+        return !isFreePuzzleId(puzzleId) && (puzzleId?.startsWith('en-') ?? false) === (language === 'en');
+      });
       const rows = await storage.multiGet(keys);
       const dates: string[] = [];
       for (const [missionKey, raw] of rows) {
@@ -156,7 +153,7 @@ export function createMobileCompletionDatesRepository({
       const archiveDates = [
         ...collectCompletedDates(
           archiveRecords
-            .filter(record => puzzleLanguage(record.puzzle) === language)
+            .filter(record => puzzleLanguage(record.puzzle) === language && !isFreePuzzleId(record.puzzle.puzzleId))
             .map(record => ({
               date:
                 record.completedAt &&

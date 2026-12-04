@@ -1,6 +1,7 @@
 import { getUiLanguage } from "./languageRepository.ts";
 import {
   contentDate,
+  isFreePuzzleId,
   type ContentLanguage,
 } from "../../packages/crossword-core/src/dailyLanguage.ts";
 import {
@@ -116,7 +117,9 @@ function scanCompletedDates(
     // New key format:    "{prefix}:{date}:{puzzleId}"
     const date = sepIdx < 0 ? rest : rest.slice(0, sepIdx);
 
-    const english = sepIdx >= 0 && rest.slice(sepIdx + 1).startsWith("en-");
+    const puzzleId = sepIdx >= 0 ? rest.slice(sepIdx + 1) : undefined;
+    if (isFreePuzzleId(puzzleId)) continue;
+    const english = puzzleId?.startsWith("en-") ?? false;
     if (english !== (language === "en")) continue;
 
     try {
@@ -217,7 +220,7 @@ export function createLocalMissionRepository({
       try {
         const raw =
           storage.getItem(getMissionKey(keyPrefix, date, puzzleId)) ??
-          storage.getItem(getLegacyMissionKey(keyPrefix, date));
+          (isFreePuzzleId(puzzleId) ? null : storage.getItem(getLegacyMissionKey(keyPrefix, date)));
         if (raw == null) {
           return createDailyMissionState(date, puzzleId, maxAttempts);
         }

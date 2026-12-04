@@ -16,6 +16,7 @@ export type PuzzleArchiveRecord = {
 };
 
 export type PuzzleArchiveSaveOptions = {
+  required?: boolean;
   completedAt?: string;
   hintCount?: number;
   revealUsed?: boolean;
@@ -86,11 +87,12 @@ function normalizeArchiveIndex(value: unknown) {
   return value.filter((item): item is string => typeof item === 'string');
 }
 
-async function loadArchiveIndex() {
+async function loadArchiveIndex(required = false) {
   try {
     const raw = await AsyncStorage.getItem(ARCHIVE_INDEX_KEY);
     return normalizeArchiveIndex(raw == null ? null : JSON.parse(raw));
-  } catch {
+  } catch (error) {
+    if (required) throw error;
     return [];
   }
 }
@@ -146,15 +148,13 @@ export async function loadArchivedPuzzle(puzzleId: string) {
 
 export async function listArchivedPuzzles() {
   const index = await loadArchiveIndex();
-  const readIndex = index.slice(0, ARCHIVE_INDEX_LIMIT);
   const loadedEntries = await Promise.all(
-    readIndex.map(async puzzleId => ({
+    index.map(async puzzleId => ({
       puzzleId,
       record: await loadArchivedPuzzle(puzzleId),
     })),
   );
   const seenPuzzleIds = new Set<string>();
-  const nextIndex: string[] = [];
   const records: PuzzleArchiveRecord[] = [];
 
   for (const { puzzleId, record } of loadedEntries) {
@@ -163,28 +163,7 @@ export async function listArchivedPuzzles() {
     }
 
     seenPuzzleIds.add(puzzleId);
-    nextIndex.push(puzzleId);
     records.push(record);
-  }
-
-  if (
-    nextIndex.length !== index.length ||
-    nextIndex.some((puzzleId, indexPosition) => puzzleId !== index[indexPosition])
-  ) {
-    const droppedPuzzleIds = index.filter(
-      puzzleId => !seenPuzzleIds.has(puzzleId),
-    );
-
-    try {
-      await Promise.all([
-        AsyncStorage.setItem(ARCHIVE_INDEX_KEY, JSON.stringify(nextIndex)),
-        ...droppedPuzzleIds.map(puzzleId =>
-          AsyncStorage.removeItem(getArchiveKey(puzzleId)),
-        ),
-      ]);
-    } catch {
-      // Archive index pruning is best-effort; stale IDs can be retried later.
-    }
   }
 
   return records.sort((left, right) =>
@@ -194,7 +173,7 @@ export async function listArchivedPuzzles() {
   );
 }
 
-export async function saveArchivedPuzzle(
+async function persistArchivedPuzzle(
   puzzle: Puzzle,
   options: PuzzleArchiveSaveOptions = {},
 ) {
@@ -216,28 +195,36 @@ export async function saveArchivedPuzzle(
   if (revealUsed != null) {
     nextRecord.revealUsed = revealUsed;
   }
-  const currentIndex = await loadArchiveIndex();
-  const nextIndex = [
+  const currentIndex = await loadArchiveIndex(options.required);
+  const candidates = [
     puzzle.puzzleId,
     ...currentIndex.filter(puzzleId => puzzleId !== puzzle.puzzleId),
-  ].slice(0, ARCHIVE_INDEX_LIMIT);
+  ];
+  const preserved = await Promise.all(candidates.slice(ARCHIVE_INDEX_LIMIT).map(async puzzleId => {
+    const record = await loadArchivedPuzzle(puzzleId);
+    return !record || (record.startedAt && !record.completedAt) ? puzzleId : null;
+  }));
+  const nextIndex = [...candidates.slice(0, ARCHIVE_INDEX_LIMIT), ...preserved.filter(id => id != null)];
   const retainedPuzzleIds = new Set(nextIndex);
   const evictedPuzzleIds = currentIndex.filter(
     puzzleId => !retainedPuzzleIds.has(puzzleId),
   );
 
   try {
-    await Promise.all([
-      AsyncStorage.setItem(
-        getArchiveKey(puzzle.puzzleId),
-        JSON.stringify(nextRecord),
-      ),
-      AsyncStorage.setItem(ARCHIVE_INDEX_KEY, JSON.stringify(nextIndex)),
-      ...evictedPuzzleIds.map(puzzleId =>
-        AsyncStorage.removeItem(getArchiveKey(puzzleId)),
-      ),
-    ]);
-  } catch {
+    await AsyncStorage.setItem(getArchiveKey(puzzle.puzzleId), JSON.stringify(nextRecord));
+    await AsyncStorage.setItem(ARCHIVE_INDEX_KEY, JSON.stringify(nextIndex));
+  } catch (error) {
+    if (options.required) throw error;
     // Local archive is best effort.
+    return;
   }
+  await Promise.allSettled(evictedPuzzleIds.map(puzzleId => AsyncStorage.removeItem(getArchiveKey(puzzleId))));
+}
+
+let archiveWrite = Promise.resolve();
+
+export function saveArchivedPuzzle(puzzle: Puzzle, options: PuzzleArchiveSaveOptions = {}) {
+  const write = archiveWrite.then(() => persistArchivedPuzzle(puzzle, options));
+  archiveWrite = write.catch(() => {});
+  return write;
 }

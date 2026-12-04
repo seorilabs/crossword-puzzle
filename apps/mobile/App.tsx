@@ -23,11 +23,12 @@ import {
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import {
-  allAvailablePuzzlesCompleted,
-  getEmptyPuzzleMessage,
   selectPlayablePuzzle,
 } from '../../packages/crossword-core/src/continuousPlay';
 import { createCompletionTransition } from '../../packages/crossword-core/src/completionInterstitial';
+import { loadBundledPuzzleContent } from '../../packages/crossword-core/src/bundledPuzzleContent';
+import { createLocalPuzzleRepository } from '../../packages/crossword-core/src/localPuzzleRepository';
+import { puzzleGenerationTime } from '../../packages/crossword-core/src/localPuzzleGeneration';
 import {
   WORDFREQ_NOTICE,
   WORDNET_LICENSE,
@@ -37,6 +38,7 @@ import {
   contentDateRefreshDelay,
   dailyPuzzles,
   languageTelemetry,
+  isFreePuzzleId,
   puzzleLanguage,
   type ContentLanguage,
 } from '../../packages/crossword-core/src/dailyLanguage';
@@ -104,8 +106,6 @@ import {
   normalizeLetterTileProgress,
   normalizeOptionalPuzzleIdentifier,
   normalizePuzzleIdentifier,
-  normalizePuzzleIdentifiers,
-  normalizePuzzleManifestIdentifiers,
   recommendLetterEntry,
   restoreFirstWordGuide,
   RETURN_REMINDER_OPENED_EVENT,
@@ -234,11 +234,10 @@ type PuzzleSession = {
   savedProgress: SavedProgress;
 };
 
-type PuzzlePackSource = 'remote' | 'bundled';
+type PuzzlePackSource = 'local' | 'bundled';
 
 type PuzzlePack = {
-  offline?: boolean;
-  assetBaseUrl?: string;
+  getPuzzleById?: (id: string) => Promise<Puzzle | null>;
   generatedAt?: string;
   source: PuzzlePackSource;
   summaries: PuzzleManifestItem[];
@@ -258,7 +257,6 @@ type PuzzleViewModel = {
   slotValidationPass: boolean;
 };
 
-const REMOTE_PUZZLE_PACK_BASE_URL = 'https://crossword-puzzle-79ae0.web.app';
 const PROGRESS_KEY_PREFIX = 'crossword-puzzle:progress';
 const MISSION_KEY_PREFIX = 'crossword-puzzle:mission';
 
@@ -358,7 +356,8 @@ function getGamePuzzleContext(puzzle: Puzzle): GamePuzzleContext {
   return {
     language: puzzleLanguage(puzzle),
     uiLanguage: getUiLanguage(),
-    dailySequence: puzzle.dailySequence ?? 1,
+    puzzleSource: puzzle.source ?? 'published',
+    dailySequence: isFreePuzzleId(puzzle.puzzleId) ? undefined : puzzle.dailySequence ?? 1,
     puzzleId: puzzle.puzzleId,
     puzzleAlias: getPuzzlePackAlias(puzzle),
     difficulty: puzzle.difficulty,
@@ -392,7 +391,7 @@ export function formatPuzzleHomeSubtitle(
   summary: PuzzleManifestItem,
   source: PuzzlePackSource,
 ) {
-  if (source !== 'remote') {
+  if (source !== 'local') {
     return summary.date;
   }
 
@@ -406,7 +405,7 @@ export function formatPuzzleCardTitle(
   summary: PuzzleManifestItem,
   source: PuzzlePackSource,
 ) {
-  if (source !== 'remote') {
+  if (source !== 'local') {
     return summary.date;
   }
 
@@ -441,11 +440,12 @@ export function formatPuzzleHistoryTitle(
   summary: PuzzleManifestItem,
   source: PuzzlePackSource,
 ) {
+  if (isFreePuzzleId(summary.puzzleId)) return `${summary.date} · ${t('자유 풀기')}`;
   if (summary.dailySequence != null)
     return `${summary.date} · ${formatPuzzleCardSequenceLabel(summary, getUiLanguage())}`;
   const aliasLabel = formatPuzzleAliasLabel(summary);
 
-  return source === 'remote'
+  return source === 'local'
     ? `${formatPuzzleCardSequenceLabel(summary, getUiLanguage())} · ${aliasLabel}`
     : aliasLabel;
 }
@@ -638,105 +638,16 @@ async function saveStoredMission(mission: MissionState) {
   }
 }
 
-function resolveRemotePuzzleUrl(pack: PuzzlePack, puzzlePath: string) {
-  if (puzzlePath.startsWith('http://') || puzzlePath.startsWith('https://')) {
-    return puzzlePath;
-  }
-
-  if (pack.assetBaseUrl == null) {
-    return puzzlePath;
-  }
-
-  return `${pack.assetBaseUrl.replace(/\/+$/, '')}/${puzzlePath.replace(
-    /^\/+/,
-    '',
-  )}`;
-}
-
-async function fetchJson<T>(
-  url: string,
-  cacheFirst = false,
-  onOffline?: () => void,
-): Promise<T> {
-  const key = 'crossword-puzzle:content:' + url;
-  if (cacheFirst) {
-    try {
-      const cached = await AsyncStorage.getItem(key);
-      if (cached) return JSON.parse(cached) as T;
-    } catch {}
-  }
-  try {
-    const response = await fetch(url);
-    if (!response.ok)
-      throw new Error(`Failed to fetch ${url}: ${response.status}`);
-    const value = (await response.json()) as T;
-    try {
-      await AsyncStorage.setItem(key, JSON.stringify(value));
-    } catch {}
-    return value;
-  } catch (error) {
-    onOffline?.();
-    try {
-      const cached = await AsyncStorage.getItem(key);
-      if (cached) return JSON.parse(cached) as T;
-    } catch {}
-    throw error;
-  }
-}
-
-async function loadRemotePuzzlePack(
-  language: ContentLanguage,
-): Promise<PuzzlePack> {
-  const assetBaseUrl = REMOTE_PUZZLE_PACK_BASE_URL;
-  let offline = false;
-  const manifest = normalizePuzzleManifestIdentifiers(
-    await fetchJson<PuzzleManifest>(
-      `${assetBaseUrl.replace(/\/+$/, '')}/puzzles/${language}/manifest.json`,
-      false,
-      () => {
-        offline = true;
-      },
-    ),
-  );
-
-  return {
-    assetBaseUrl,
-    offline,
-    generatedAt: manifest.generatedAt,
-    source: 'remote',
-    summaries: sortPuzzleSummaries(manifest.puzzles),
-  };
-}
-
-async function loadPuzzleFromPack(puzzleId: string, pack: PuzzlePack) {
-  const bundledPuzzle = bundledPuzzlesById.get(puzzleId);
-
-  if (pack.source === 'bundled') {
-    return bundledPuzzle ?? null;
-  }
-
-  const summary = pack.summaries.find(item => item.puzzleId === puzzleId);
-
-  if (summary == null) {
-    return bundledPuzzle ?? null;
-  }
-
-  try {
-    return normalizePuzzleIdentifiers(
-      await fetchJson<Puzzle>(resolveRemotePuzzleUrl(pack, summary.path), true),
-    );
-  } catch {
-    return bundledPuzzle ?? null;
-  }
-}
-
 export async function loadPuzzleSession(
   puzzleId: string,
   pack: PuzzlePack,
+  prepared?: Puzzle,
 ): Promise<PuzzleSession | null> {
   const nextPuzzle =
+    prepared ??
     (await loadArchivedPuzzle(puzzleId))?.puzzle ??
-    (await loadPuzzleFromPack(puzzleId, pack));
+    (await pack.getPuzzleById?.(puzzleId)) ??
+    bundledPuzzlesById.get(puzzleId);
 
   const expectedLanguage =
     pack.summaries.find(p => p.puzzleId === puzzleId)?.language ??
@@ -792,6 +703,15 @@ function getEntryCellKeys(entry: PuzzleEntry) {
 function AppContent() {
   const [language, setLanguage] = useState<ContentLanguage>('ko');
   const [languageReady, setLanguageReady] = useState(false);
+  const localPuzzleRepository = useMemo(() => createLocalPuzzleRepository({
+    language,
+    load: () => loadBundledPuzzleContent(language),
+    storage: {
+      keys: () => AsyncStorage.getAllKeys(),
+      read: key => AsyncStorage.getItem(key),
+      write: (key, value) => AsyncStorage.setItem(key, value),
+    },
+  }), [language]);
   const mobileCompletionDatesRepository = useMemo(
     () => createMobileCompletionDatesRepository({ language }),
     [language],
@@ -828,6 +748,7 @@ function AppContent() {
       setNotice(t('언어 설정을 저장하지 못했어요.'));
       return;
     }
+    localPuzzleRepository.cancelGeneration();
     activeSessionRef.current = null;
     setLanguage(next);
     setDay(contentDate(next));
@@ -1006,8 +927,10 @@ function AppContent() {
   missionRef.current = mission;
 
   const navigateTo = useCallback((nextRoute: AppRoute) => {
+    if (nextRoute !== 'today' && nextRoute !== 'result') localPuzzleRepository.cancelGeneration();
+    currentRouteRef.current = nextRoute;
     setRoute(nextRoute);
-  }, []);
+  }, [localPuzzleRepository]);
 
   const handleReturnReminderOpen = useCallback(
     ({ reminderDate }: ReturnReminderOpen) => {
@@ -1176,15 +1099,20 @@ function AppContent() {
     p => dateCardStates[p.puzzleId]?.completedAt,
   ).length;
   const dailySummary = selectPlayablePuzzle(
-    puzzlePack.summaries,
+    uniquePuzzleSummaries([
+      ...puzzlePack.summaries,
+      ...puzzleArchiveRecords.map(record => createPuzzleSummary(record.puzzle)),
+    ]),
     dateCardStates,
     language,
     todayKey,
+    undefined,
+    true,
   );
   const [packReload, setPackReload] = useState(0);
   const homeLoadError =
     !isLoading &&
-    (puzzlePack.source === 'bundled' || puzzlePack.offline) &&
+    puzzlePack.source === 'bundled' &&
     dailySummary == null;
   // 완료일 집합은 아카이브 레코드에서 만든다(웹은 localStorage 미션 레코드). 스트릭
   // 숫자와 7일 스트립이 같은 집합을 근거로 삼도록 한 곳에서 계산한다.
@@ -1420,7 +1348,7 @@ function AppContent() {
 
     async function hydrateInitialSession() {
       cancelStaleMobileReturnReminder(getTodayDateKey()).catch(() => {});
-      let nextPuzzlePack = {
+      let nextPuzzlePack: PuzzlePack = {
         ...bundledPuzzlePack,
         summaries: bundledPuzzlePack.summaries.filter(
           p => puzzleLanguage(p) === language,
@@ -1428,10 +1356,13 @@ function AppContent() {
       };
 
       try {
-        nextPuzzlePack = await loadRemotePuzzlePack(language);
-        nextPuzzlePack.summaries = nextPuzzlePack.summaries.filter(
-          p => puzzleLanguage(p) === language && p.date <= day,
-        );
+        nextPuzzlePack = {
+          source: 'local',
+          getPuzzleById: localPuzzleRepository.getPuzzleById,
+          summaries: (await localPuzzleRepository.listPuzzleSummaries()).filter(
+            p => puzzleLanguage(p) === language && p.date <= day,
+          ),
+        };
       } catch {
         nextPuzzlePack = {
           ...bundledPuzzlePack,
@@ -1444,30 +1375,8 @@ function AppContent() {
       const nextArchiveRecords = (await listArchivedPuzzles()).filter(
         p => puzzleLanguage(p.puzzle) === language,
       );
-      let availableSummaries = nextPuzzlePack.summaries;
-      if (nextPuzzlePack.offline) {
-        const cached = new Set(
-          nextArchiveRecords.map(record => record.puzzleId),
-        );
-        const checks = await Promise.all(
-          availableSummaries.map(
-            async row =>
-              [
-                row.puzzleId,
-                (await AsyncStorage.getItem(
-                  'crossword-puzzle:content:' +
-                    resolveRemotePuzzleUrl(nextPuzzlePack, row.path),
-                )) != null,
-              ] as const,
-          ),
-        );
-        for (const [id, exists] of checks) if (exists) cached.add(id);
-        availableSummaries = availableSummaries.filter(row =>
-          cached.has(row.puzzleId),
-        );
-      }
       const nextSummaries = uniquePuzzleSummaries([
-        ...availableSummaries,
+        ...nextPuzzlePack.summaries,
         ...nextArchiveRecords.map(record => createPuzzleSummary(record.puzzle)),
       ]);
       nextPuzzlePack.summaries = nextSummaries;
@@ -1545,6 +1454,7 @@ function AppContent() {
     languageReady,
     day,
     mobileCompletionDatesRepository,
+    localPuzzleRepository,
   ]);
 
   // 백그라운드 전환 시 풀이 타이머 자동 일시정지/재개(#384, 웹 #232와 동일 규칙).
@@ -1775,6 +1685,7 @@ function AppContent() {
       completionToday,
       { countTodayPending: false },
     );
+    if (!isFreePuzzleId(puzzle.puzzleId)) {
     mobileCompletionDatesRepository
       .addCompletionDate(
         contentDate(language, new Date(nextMission.completedAt!)),
@@ -1789,6 +1700,7 @@ function AppContent() {
         );
       })
       .catch(() => {});
+    }
     telemetry.impression('mission_complete', {
       ...getPuzzleTelemetryParams(puzzle, selectedPuzzleSummary),
       attempt_number: mission.attemptsUsed,
@@ -1851,6 +1763,7 @@ function AppContent() {
     }
 
     if (
+      !isFreePuzzleId(puzzle.puzzleId) &&
       puzzle.date === contentDate(language) &&
       leaderboardVisible &&
       shouldSubmitLeaderboardScore({
@@ -2227,6 +2140,18 @@ function AppContent() {
     };
     saveStoredMission(nextMission);
     savePuzzleSnapshot(targetPuzzle, { startedAt: nextMission.lastStartedAt });
+    trackNewMission(targetPuzzle, nextMission, summary);
+    return nextMission;
+  }
+
+  // 홈 사다리 단계 탭·하단 CTA. 단계의 퍼즐을 로드해 바로 시작(필요 시 첫 시도)하고
+  // 풀이 화면으로 간다. 완료 판은 결과 화면으로 간다. 웹 startLadderStep과 같은
+  // home_quick_start(source=ladder_step_N) 계측을 남긴다.
+  function trackNewMission(
+    targetPuzzle: Puzzle,
+    nextMission: MissionState,
+    summary: PuzzleManifestItem | undefined,
+  ) {
     telemetry.impression('mission_start', {
       ...getPuzzleTelemetryParams(targetPuzzle, summary),
       attempt_number: nextMission.attemptsUsed,
@@ -2246,27 +2171,35 @@ function AppContent() {
         attemptNumber: nextMission.attemptsUsed,
       },
     );
-    return nextMission;
   }
 
-  // 홈 사다리 단계 탭·하단 CTA. 단계의 퍼즐을 로드해 바로 시작(필요 시 첫 시도)하고
-  // 풀이 화면으로 간다. 완료 판은 결과 화면으로 간다. 웹 startLadderStep과 같은
-  // home_quick_start(source=ladder_step_N) 계측을 남긴다.
-  async function startDailyPuzzle(puzzleId: string) {
+  async function startDailyPuzzle(puzzleId: string | null) {
     if (puzzleStartRef.current || isLoading) {
       return;
     }
     puzzleStartRef.current = true;
     setPuzzleStarting(true);
     try {
-      setIsLoading(true);
-      const session = await loadPuzzleSession(puzzleId, puzzlePack);
+      const routeAtStart = currentRouteRef.current;
+      const startedAt = puzzleGenerationTime();
+      const prepared = puzzleId == null ? await localPuzzleRepository.prepareFree() : null;
+      if (currentRouteRef.current !== routeAtStart) return;
+      const targetId = puzzleId ?? prepared?.puzzle.puzzleId;
+      const session = targetId ? await loadPuzzleSession(targetId, puzzlePack, prepared?.puzzle) : null;
+      if (currentRouteRef.current !== routeAtStart) return;
+      if (puzzleId == null || session?.nextPuzzle.source === 'local_daily') {
+        telemetry.impression('local_puzzle_prepare', {
+          puzzle_source: puzzleId == null ? 'local_free' : 'local_daily',
+          content_language: language, elapsed_ms: Math.round(puzzleGenerationTime() - startedAt),
+          outcome: !session ? 'unavailable' : prepared?.usedFallback ? 'fallback' : 'ready',
+        });
+      }
       if (session == null) {
         setIsLoading(false);
         setNotice(t('퍼즐 데이터를 찾을 수 없습니다.'));
         telemetry.click(HOME_QUICK_START_EVENT, {
           puzzle_id: puzzleId,
-          source: 'single_daily',
+          source: puzzleId == null ? 'home_free' : 'single_daily',
           status: 'missing',
         });
         return;
@@ -2281,31 +2214,21 @@ function AppContent() {
         Object.keys(session.savedProgress.cellValues).length > 0 ||
         session.savedProgress.hintCount > 0;
       let nextMission = session.savedMission;
-      if (
-        !alreadyStarted &&
-        nextMission.completedAt == null &&
-        getRemainingAttempts(nextMission) > 0
-      ) {
-        nextMission = startMissionForPuzzle(
-          session.nextPuzzle,
-          nextMission,
-          summary,
-        );
+      const startAttempt = !alreadyStarted && nextMission.completedAt == null && getRemainingAttempts(nextMission) > 0;
+      if (startAttempt) {
+        nextMission = { ...startMissionAttempt(nextMission), pausedMs: 0, pausedAt: null };
       }
-
-      await AsyncStorage.setItem(
-        getMissionKey(nextMission.date, nextMission.puzzleId),
-        JSON.stringify(nextMission),
-      );
-      await savePuzzleSnapshot(session.nextPuzzle, {
-        startedAt: nextMission.lastStartedAt,
-      });
+      await savePuzzleSnapshot(session.nextPuzzle, { required: true, startedAt: nextMission.lastStartedAt });
+      if (prepared) await localPuzzleRepository.rememberFree(session.nextPuzzle);
+      if (currentRouteRef.current !== routeAtStart) return;
+      await AsyncStorage.setItem(getMissionKey(nextMission.date, nextMission.puzzleId), JSON.stringify(nextMission));
+      if (startAttempt) trackNewMission(session.nextPuzzle, nextMission, summary);
       applyPuzzleSession(session, true);
       setMission(nextMission);
       setIsLoading(false);
       telemetry.click(HOME_QUICK_START_EVENT, {
         ...getPuzzleTelemetryParams(session.nextPuzzle, summary),
-        source: 'single_daily',
+        source: puzzleId == null ? 'home_free' : 'single_daily',
         status: 'loaded',
       });
       // 완료했거나 도전 기회를 모두 써 더 풀 수 없는 판은 결과 화면으로 보낸다(이전 홈
@@ -2454,19 +2377,14 @@ function AppContent() {
       <TileHomeScreen
         completedToday={completedToday}
         summary={dailySummary}
-        allComplete={allAvailablePuzzlesCompleted(
-          puzzlePack.summaries,
-          dateCardStates,
-          language,
-          todayKey,
-        )}
+        dailyAvailable={todayPuzzles.length > 0}
+        onFree={() => { void startDailyPuzzle(null); }}
         loading={isLoading || puzzleStarting}
         notice={tileFeedback}
         date={todayKey}
         started={(saved?.attemptsUsed ?? 0) > 0 || saved?.hasProgress === true}
         streak={consecutiveStreak}
         week={weeklyStrip}
-        offline={puzzlePack.source === 'bundled' || puzzlePack.offline === true}
         loadError={homeLoadError}
         onRetry={() => {
           setIsLoading(true);
@@ -2556,12 +2474,18 @@ function AppContent() {
   }
 
   const nextDailyRow = selectPlayablePuzzle(
-    puzzlePack.summaries,
+    puzzlePack.summaries.filter(row => row.date === day && !isFreePuzzleId(row.puzzleId)),
     dateCardStates,
     language,
     day,
     puzzle.puzzleId,
   );
+  const nextDailyId = nextDailyRow?.puzzleId;
+  useEffect(() => {
+    if (route !== 'today' || !hasStarted || isCompleted) return;
+    if (isFreePuzzleId(puzzle.puzzleId)) void localPuzzleRepository.prepareFree();
+    else if (nextDailyId) void localPuzzleRepository.getPuzzleById(nextDailyId).catch(() => {});
+  }, [route, hasStarted, isCompleted, puzzle.puzzleId, nextDailyId, localPuzzleRepository]);
   async function leaveResult(next: boolean) {
     if (completionNavigationRef.current || completionNavigationBusy) return;
     if (completionSaveError) {
@@ -2571,13 +2495,16 @@ function AppContent() {
     completionNavigationRef.current = true;
     setCompletionNavigationBusy(true);
     try {
-      if (next && nextDailyRow) {
+      if (next && nextDailyRow && !isFreePuzzleId(puzzle.puzzleId)) {
         telemetry.click('next_puzzle_cta', {
           source: 'result_screen',
           next_puzzle_id: nextDailyRow.puzzleId,
           ...languageTelemetry(puzzle, language),
         });
         await startDailyPuzzle(nextDailyRow.puzzleId);
+      } else if (next) {
+        telemetry.click('next_puzzle_cta', { source: 'result_screen', ...languageTelemetry(puzzle, language) });
+        await startDailyPuzzle(null);
       } else navigateTo('home');
     } catch {
       setNotice(t('퍼즐을 불러오지 못했어요. 다시 눌러주세요.'));
@@ -2601,31 +2528,12 @@ function AppContent() {
             : undefined
         }
         primaryLabel={
-          completionSaveError
-            ? t('저장 다시 시도')
-            : nextDailyRow
-              ? t('다음 판 풀기')
-              : t('홈으로 돌아가기')
+          completionSaveError ? t('저장 다시 시도')
+            : puzzleStarting ? t('새 판 준비 중')
+            : isFreePuzzleId(puzzle.puzzleId) ? t('다음 자유 퍼즐 풀기')
+            : nextDailyRow ? t('다음 판 풀기') : t('자유 풀기')
         }
         adPending={completionAdPending}
-        emptyMessage={
-          !nextDailyRow
-            ? t(
-                getEmptyPuzzleMessage(
-                  puzzlePack.summaries,
-                  dateCardStates,
-                  language,
-                  day,
-                  {
-                    offline:
-                      puzzlePack.source === 'bundled' ||
-                      puzzlePack.offline === true,
-                    justCompletedId: isCompleted ? puzzle.puzzleId : undefined,
-                  },
-                ),
-              )
-            : undefined
-        }
         puzzle={puzzle}
         values={cellValues}
         completed={viewModel.completedEntries.length}
@@ -2664,7 +2572,7 @@ function AppContent() {
           });
         }}
         onLeaderboard={
-          leaderboardVisible && isCompleted
+          leaderboardVisible && isCompleted && !isFreePuzzleId(puzzle.puzzleId)
             ? () => {
                 void openLeaderboard();
               }
@@ -2721,6 +2629,10 @@ function AppContent() {
           solveTimeDistribution={historyStats.solveTimeDistribution}
         />
         <StreakHeatmap weeks={historyStats.streakWeeks} />
+        <Text style={styles.policyTitle}>
+          {t('자유 풀기 기록')} · {t('{0}판 완료', puzzleArchiveRecords.filter(record =>
+            isFreePuzzleId(record.puzzleId) && (record.completedAt || dateCardStates[record.puzzleId]?.completedAt)).length)}
+        </Text>
         {historySummaries.map(summary => {
           const state = dateCardStates[summary.puzzleId];
 

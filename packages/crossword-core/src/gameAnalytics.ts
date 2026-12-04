@@ -39,6 +39,7 @@ export const GAME_ANALYTICS_EVENT_PREFIX = "game_";
  * 채워 넘긴다(코어는 Puzzle import 순환을 피하려 필요한 값만 받는다).
  */
 export type GamePuzzleContext = {
+  puzzleSource?: import("./types.ts").PuzzleSource;
   language?: "ko" | "en";
   uiLanguage?: "ko" | "en";
   dailySequence?: number;
@@ -177,6 +178,7 @@ export type GameAnalyticsSink = {
 };
 
 const CONTEXT_KEYS: Array<[keyof GamePuzzleContext, string]> = [
+  ["puzzleSource", "puzzle_source"],
   ["language", "content_language"],
   ["uiLanguage", "ui_language"],
   ["dailySequence", "daily_sequence"],

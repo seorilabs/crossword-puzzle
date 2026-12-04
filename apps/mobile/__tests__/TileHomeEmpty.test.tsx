@@ -4,19 +4,19 @@ import { TileHomeScreen } from '../TileHomeScreen';
 import { setUiLanguage } from '../languageRepository';
 
 test.each(['ko', 'en'] as const)(
-  'unavailable and completed home states have distinct copy in %s',
+  'free play remains available when daily dates expire or all five are done in %s',
   async language => {
     setUiLanguage(language);
     const props = {
       completedToday: 0,
       summary: undefined,
-      allComplete: false,
+      dailyAvailable: false,
+      onFree: jest.fn(),
       loading: false,
       date: '2026-10-31',
       started: false,
       streak: 0,
       week: [],
-      offline: false,
       onStart: jest.fn(),
       onResume: jest.fn(),
       onHistory: jest.fn(),
@@ -31,33 +31,23 @@ test.each(['ko', 'en'] as const)(
     const serialized = JSON.stringify(renderer!.toJSON());
     expect(serialized).toContain(
       language === 'ko'
-        ? '지금 풀 수 있는 판이 없어요.'
-        : 'No playable puzzles are available right now.',
+        ? '오늘의 퍼즐을 더 받으려면 앱을 업데이트해 주세요.'
+        : 'Update the app for more daily puzzles.',
     );
-    const retryLabel = language === 'ko' ? '다시 불러오기' : 'Try again';
-    expect(serialized).toContain(retryLabel);
-    const retry = renderer!.root
-      .findAllByProps({ onPress: props.onRetry })
+    const free = renderer!.root.findAllByProps({ onPress: props.onFree })
       .find(button => button.props.accessibilityRole === 'button');
-    expect(retry?.props.disabled).toBe(false);
-    await ReactTestRenderer.act(async () => {
-      retry!.props.onPress();
-    });
-    expect(props.onRetry).toHaveBeenCalledTimes(1);
-    expect(serialized).not.toContain(
-      language === 'ko'
-        ? '모든 판을 완성했어요'
-        : 'You’ve completed every puzzle',
-    );
+    expect(free?.props.disabled).toBe(false);
+    await ReactTestRenderer.act(async () => { free!.props.onPress(); });
+    expect(props.onFree).toHaveBeenCalledTimes(1);
     await ReactTestRenderer.act(async () => {
       renderer!.update(
-        <TileHomeScreen {...props} completedToday={5} allComplete />,
+        <TileHomeScreen {...props} completedToday={5} dailyAvailable />,
       );
     });
     expect(JSON.stringify(renderer!.toJSON())).toContain(
       language === 'ko'
-        ? '모든 판을 완성했어요'
-        : 'You’ve completed every puzzle',
+        ? '오늘의 퍼즐을 모두 완성했어요.'
+        : 'You’ve completed today’s puzzles.',
     );
     await ReactTestRenderer.act(async () => {
       renderer!.unmount();

@@ -20,6 +20,7 @@ export type PuzzleArchiveRecord = {
 };
 
 export type PuzzleArchiveSaveOptions = {
+  required?: boolean;
   completedAt?: string;
   hintCount?: number;
   revealUsed?: boolean;
@@ -163,6 +164,7 @@ export function createLocalPuzzleArchiveRepository({
 
     async savePuzzle(puzzle: Puzzle, options: PuzzleArchiveSaveOptions = {}) {
       if (storage == null) {
+        if (options.required) throw new Error("Puzzle archive storage is unavailable");
         return;
       }
 
@@ -192,7 +194,8 @@ export function createLocalPuzzleArchiveRepository({
 
         storage.setItem(recordKey, JSON.stringify(nextRecord));
         writeArchiveIndex(storage, keyPrefix, nextIndex);
-      } catch {
+      } catch (error) {
+        if (options.required) throw error;
         // Local persistence is best effort.
       }
     },
