@@ -104,6 +104,8 @@ async def run(browser, options):
         free_id = next(item for item in archive if item.startswith(f'{language}-free-'))
         free = (await read('crossword-puzzle:archive:record:' + free_id))['puzzle']
         assert free['source'] == 'local_free' and free['puzzleId'] == free_id
+        title = page.get_by_text(re.compile(r'^(자유 풀기|Free play)(?:\s+[0-9]+/[0-9]+)?$'))
+        await title.first.wait_for()
         await assert_fits(page, board, width=options.width, height=options.height, native=native)
         await page.screenshot(path=str(output / 'free.png'))
         if options.complete:

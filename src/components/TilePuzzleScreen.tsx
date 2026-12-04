@@ -10,6 +10,7 @@ import {
   getCompletedEntries,
   getEntryCells,
   getLetterTiles,
+  isFreePuzzleId,
   type LetterTileState,
   type Puzzle,
 } from "../../packages/crossword-core/src";
@@ -101,7 +102,7 @@ export function TilePuzzleScreen({
   return (
     <section
       className="tileGame"
-      aria-label={t("오늘의 타일 퍼즐")}
+      aria-label={t(isFreePuzzleId(puzzle.puzzleId) ? "자유 풀기" : "오늘의 타일 퍼즐")}
       style={{ "--tile-text-scale": textScale } as CSSProperties}
     >
       <header className="tileNav">
@@ -109,7 +110,7 @@ export function TilePuzzleScreen({
           ‹
         </button>
         <h1>
-          {t("오늘의 퍼즐")}{" "}
+          {t(isFreePuzzleId(puzzle.puzzleId) ? "자유 풀기" : "오늘의 퍼즐")}{" "}
           <small className="tileCompactProgress">
             {completed.length}/{puzzle.entries.length}
           </small>

@@ -3962,6 +3962,53 @@ function HistoryScreen({
       navigate(isCompleted || isExhausted ? "result" : "today");
   }
 
+  function renderArchiveRecord(record: PuzzleArchiveRecord) {
+    const state = dateCardStates[record.puzzleId];
+    const isRecordCompleted =
+      record.completedAt != null || state?.completedAt != null;
+    const isRecordExhausted =
+      !isRecordCompleted &&
+      state?.attemptsUsed != null &&
+      state.attemptsUsed >= state.maxAttempts;
+
+    return (
+      <button
+        key={record.puzzleId}
+        className="historyItem"
+        type="button"
+        onClick={() => openArchiveRecord(record)}
+      >
+        <span>
+          {formatPuzzleHistoryLabel(
+            createPuzzleSummary(record.puzzle),
+            loadState,
+          )}{" "}
+          {t("· 기기 저장 사본")}
+        </span>
+        <strong>
+          {isRecordCompleted
+            ? t("완료")
+            : isRecordExhausted
+              ? t("도전 종료")
+              : t("진행 중")}
+        </strong>
+        <em>
+          {record.puzzle.entries.length}
+          {t("개 단어 ·")}{" "}
+          {isRecordCompleted
+            ? t("다시 보기")
+            : isRecordExhausted
+              ? t("결과 보기")
+              : t("이어 풀기")}
+        </em>
+      </button>
+    );
+  }
+
+
+  const freeRecords = archiveRecords.filter((record) => isFreePuzzleId(record.puzzleId));
+  const dailyRecords = archiveRecords.filter((record) => !isFreePuzzleId(record.puzzleId));
+
   return (
     <>
       <AppHeader
@@ -3982,56 +4029,18 @@ function HistoryScreen({
       />
 
       <StreakHeatmap weeks={streakWeeks} />
-      <p className="historyNotice">
-        {t("자유 풀기 기록")} · {t("{0}판 완료", archiveRecords.filter(record =>
-          isFreePuzzleId(record.puzzleId) && (record.completedAt || dateCardStates[record.puzzleId]?.completedAt)).length)}
-      </p>
+      {freeRecords.length > 0 && (
+        <section className="historyList" aria-label={t("자유 풀기 기록")}>
+          <h2>{t("자유 풀기 기록")} · {t("{0}판 완료", freeRecords.filter((record) =>
+            record.completedAt || dateCardStates[record.puzzleId]?.completedAt).length)}</h2>
+          {freeRecords.map(renderArchiveRecord)}
+        </section>
+      )}
 
       <section className="historyList" aria-label={t("미션 기록")}>
-        {archiveRecords.length > 0 ? (
-          archiveRecords.map((record) => {
-            const state = dateCardStates[record.puzzleId];
-            const isRecordCompleted =
-              record.completedAt != null || state?.completedAt != null;
-            const isRecordExhausted =
-              !isRecordCompleted &&
-              state?.attemptsUsed != null &&
-              state.attemptsUsed >= state.maxAttempts;
-
-            return (
-              <button
-                key={record.puzzleId}
-                className="historyItem"
-                type="button"
-                onClick={() => openArchiveRecord(record)}
-              >
-                <span>
-                  {formatPuzzleHistoryLabel(
-                    createPuzzleSummary(record.puzzle),
-                    loadState,
-                  )}{" "}
-                  {t("· 기기 저장 사본")}
-                </span>
-                <strong>
-                  {isRecordCompleted
-                    ? t("완료")
-                    : isRecordExhausted
-                      ? t("도전 종료")
-                      : t("진행 중")}
-                </strong>
-                <em>
-                  {record.puzzle.entries.length}
-                  {t("개 단어 ·")}{" "}
-                  {isRecordCompleted
-                    ? t("다시 보기")
-                    : isRecordExhausted
-                      ? t("결과 보기")
-                      : t("이어 풀기")}
-                </em>
-              </button>
-            );
-          })
-        ) : (
+        {dailyRecords.length > 0 ? (
+          dailyRecords.map(renderArchiveRecord)
+        ) : freeRecords.length === 0 ? (
           <>
             <p className="historyEmptyNotice">
               {t(
@@ -4068,7 +4077,7 @@ function HistoryScreen({
               </em>
             </button>
           </>
-        )}
+        ) : null}
       </section>
 
       <section className="historyList" aria-label={t("지난 퍼즐")}>

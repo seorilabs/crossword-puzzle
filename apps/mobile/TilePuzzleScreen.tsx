@@ -17,6 +17,7 @@ import {
   getCompletedEntries,
   getEntryCells,
   getLetterTiles,
+  isFreePuzzleId,
   selectLetterEntry,
   type LetterTileState,
   type Puzzle,
@@ -137,7 +138,7 @@ export function TilePuzzleScreen({
           <Text style={s.back}>‹</Text>
         </Pressable>
         <Text style={s.title}>
-          {t('오늘의 퍼즐')}
+          {t(isFreePuzzleId(puzzle.puzzleId) ? '자유 풀기' : '오늘의 퍼즐')}
           {compact ? `  ${completed.length}/${puzzle.entries.length}` : ''}
         </Text>
         {onPause ? (

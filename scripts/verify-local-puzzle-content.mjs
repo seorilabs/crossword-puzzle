@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { cp, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { fillCrosswordTemplate } from "../packages/crossword-core/src/crosswordTemplate.ts";
@@ -15,28 +15,32 @@ import {
 import { lookupDailyRecipe } from "../packages/crossword-core/src/localPuzzleRepository.ts";
 
 const {
-  values: { language, out, from, days },
+  values: { language, out, snapshot, days },
 } = parseArgs({
   options: {
     language: { type: "string" },
     out: { type: "string" },
-    from: { type: "string" },
+    snapshot: { type: "string" },
     days: { type: "string" },
   },
 });
 if (language && !["ko", "en"].includes(language))
   throw new Error("Unknown language");
 const exportDays = Number(days ?? 60);
-if (
-  out &&
-  (!from ||
-    !/^\d{4}-\d{2}-\d{2}$/.test(from) ||
-    !Number.isInteger(exportDays) ||
-    exportDays < 60)
-) {
+if (out && (!snapshot || !Number.isInteger(exportDays) || exportDays < 60)) {
   throw new Error(
-    "Export requires --from YYYY-MM-DD and at least 60 consecutive days",
+    "Export requires --snapshot of current Hosting and at least 60 consecutive days",
   );
+}
+if (out) {
+  await mkdir(out, { recursive: true });
+  if ((await readdir(out)).length)
+    throw new Error("Export directory must be empty");
+  await cp(path.join(snapshot, "puzzles"), path.join(out, "puzzles"), {
+    recursive: true,
+    force: false,
+    errorOnExist: true,
+  });
 }
 
 const offsetDate = (date, days) =>
@@ -48,6 +52,22 @@ for (const target of language ? [language] : ["ko", "en"]) {
   const pack = JSON.parse(await readFile(filename, "utf8"));
   if (pack.language !== target || pack.calendar.length < 400)
     throw new Error(`Incomplete ${target} calendar`);
+  const manifestPath = `puzzles/${target}/manifest.json`;
+  const manifest = snapshot
+    ? JSON.parse(await readFile(path.join(snapshot, manifestPath), "utf8"))
+    : null;
+  const retained = new Map(
+    (manifest?.puzzles ?? []).map((row) => [row.puzzleId, row]),
+  );
+  const from = manifest
+    ? offsetDate(
+        manifest.puzzles
+          .map((row) => row.date)
+          .sort()
+          .at(-1),
+        1,
+      )
+    : pack.start;
   if (
     out &&
     (from < pack.start ||
@@ -100,6 +120,25 @@ for (const target of language ? [language] : ["ko", "en"]) {
       };
       const errors = validateGeneratedPuzzle(puzzle);
       if (errors.length) throw new Error(`${puzzleId}: ${errors.join(", ")}`);
+      const old = retained.get(puzzleId);
+      if (old) {
+        if (old.path !== `/puzzles/${target}/${puzzleId}.json`) {
+          throw new Error(`${puzzleId}: unexpected published path ${old.path}`);
+        }
+        const original = JSON.parse(
+          await readFile(path.join(snapshot, old.path.slice(1)), "utf8"),
+        );
+        if (
+          original.date !== date ||
+          original.puzzleId !== puzzleId ||
+          original.dailySequence !== sequence ||
+          puzzleBoardHash(original) !== recipe.hash
+        ) {
+          throw new Error(
+            `${puzzleId}: already published a different board. Preserve the public board and rebuild the candidate calendar.`,
+          );
+        }
+      }
       for (const [index, entry] of puzzle.entries.entries()) {
         if (
           entry.answer !== pack.words[recipe.answers[index]]?.answer ||
@@ -119,7 +158,7 @@ for (const target of language ? [language] : ["ko", "en"]) {
   if (out) {
     const targetDir = path.join(out, "puzzles", target);
     await mkdir(targetDir, { recursive: true });
-    const rows = [];
+    const rows = [...manifest.puzzles];
     for (const board of exported) {
       const {
         puzzleId,
@@ -130,7 +169,10 @@ for (const target of language ? [language] : ["ko", "en"]) {
         difficulty,
         metrics,
       } = board;
-      const publishedAt = `${date}T00:00:00${target === "ko" ? "+09:00" : "Z"}`;
+      const publishedAt =
+        target === "ko"
+          ? `${date}T00:00:00+09:00`
+          : `${offsetDate(date, -1)}T00:00:00Z`;
       const file = path.join(targetDir, `${puzzleId}.json`);
       await writeFile(file, JSON.stringify({ ...board, publishedAt }) + "\n", {
         flag: "wx",
@@ -149,21 +191,16 @@ for (const target of language ? [language] : ["ko", "en"]) {
       });
     }
     await writeFile(
-      path.join(targetDir, "manifest.json"),
+      path.join(out, manifestPath),
       JSON.stringify(
         {
-          language: target,
-          policy: {
-            version: 1,
-            dailyCount: DAILY_PUZZLE_COUNT,
-            answerHistoryDays: ANSWER_REPEAT_DAYS,
-          },
+          ...manifest,
+          generatedAt: new Date().toISOString(),
           puzzles: rows,
         },
         null,
         2,
       ) + "\n",
-      { flag: "wx" },
     );
   }
   console.log(

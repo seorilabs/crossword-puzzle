@@ -2614,6 +2614,54 @@ function AppContent() {
       ]),
     ).filter(summary => isPublishedPuzzle(summary));
 
+    const freeSummaries = historySummaries.filter(summary => isFreePuzzleId(summary.puzzleId));
+    const dailySummaries = historySummaries.filter(summary => !isFreePuzzleId(summary.puzzleId));
+
+    function renderHistoryItem(summary: PuzzleManifestItem) {
+      const state = dateCardStates[summary.puzzleId];
+
+      return (
+        <Pressable
+          key={summary.puzzleId}
+          testID={`history-puzzle-${summary.puzzleId}`}
+          accessibilityRole="button"
+          onPress={() => {
+            void selectPuzzle(
+              summary.puzzleId,
+              state?.completedAt != null ||
+                (state?.attemptsUsed ?? 0) >= DAILY_ATTEMPT_LIMIT
+                ? 'result'
+                : 'today',
+            );
+          }}
+          style={[
+            styles.historyItem,
+            summary.puzzleId === puzzle.puzzleId &&
+              styles.historyItemSelected,
+          ]}
+        >
+          <View>
+            <Text style={styles.historyTitle}>
+              {formatPuzzleHistoryTitle(summary, puzzlePack.source)}
+            </Text>
+            <Text style={styles.historyMeta}>
+              {summary.date} · {summary.metrics?.wordCount ?? '-'}
+              {t('단어')}
+            </Text>
+          </View>
+          <Text style={styles.historyState}>
+            {state?.completedAt != null
+              ? t('완료')
+              : (state?.attemptsUsed ?? 0) >= DAILY_ATTEMPT_LIMIT
+                ? t('도전 종료')
+                : state?.hasProgress
+                  ? t('진행 중')
+                  : t('대기')}
+          </Text>
+        </Pressable>
+      );
+    }
+
     return (
       <ScrollView contentContainerStyle={styles.homeContent}>
         {renderHeader(
@@ -2629,54 +2677,19 @@ function AppContent() {
           solveTimeDistribution={historyStats.solveTimeDistribution}
         />
         <StreakHeatmap weeks={historyStats.streakWeeks} />
-        <Text style={styles.policyTitle}>
-          {t('자유 풀기 기록')} · {t('{0}판 완료', puzzleArchiveRecords.filter(record =>
-            isFreePuzzleId(record.puzzleId) && (record.completedAt || dateCardStates[record.puzzleId]?.completedAt)).length)}
-        </Text>
-        {historySummaries.map(summary => {
-          const state = dateCardStates[summary.puzzleId];
-
-          return (
-            <Pressable
-              key={summary.puzzleId}
-              testID={`history-puzzle-${summary.puzzleId}`}
-              accessibilityRole="button"
-              onPress={() => {
-                void selectPuzzle(
-                  summary.puzzleId,
-                  state?.completedAt != null ||
-                    (state?.attemptsUsed ?? 0) >= DAILY_ATTEMPT_LIMIT
-                    ? 'result'
-                    : 'today',
-                );
-              }}
-              style={[
-                styles.historyItem,
-                summary.puzzleId === puzzle.puzzleId &&
-                  styles.historyItemSelected,
-              ]}
-            >
-              <View>
-                <Text style={styles.historyTitle}>
-                  {formatPuzzleHistoryTitle(summary, puzzlePack.source)}
-                </Text>
-                <Text style={styles.historyMeta}>
-                  {summary.date} · {summary.metrics?.wordCount ?? '-'}
-                  {t('단어')}
-                </Text>
-              </View>
-              <Text style={styles.historyState}>
-                {state?.completedAt != null
-                  ? t('완료')
-                  : (state?.attemptsUsed ?? 0) >= DAILY_ATTEMPT_LIMIT
-                    ? t('도전 종료')
-                    : state?.hasProgress
-                      ? t('진행 중')
-                      : t('대기')}
-              </Text>
-            </Pressable>
-          );
-        })}
+        {freeSummaries.length > 0 && (
+          <View accessibilityLabel={t('자유 풀기 기록')}>
+            <Text accessibilityRole="header" style={styles.policyTitle}>
+              {t('자유 풀기 기록')} · {t('{0}판 완료', freeSummaries.filter(summary =>
+                dateCardStates[summary.puzzleId]?.completedAt).length)}
+            </Text>
+            {freeSummaries.map(renderHistoryItem)}
+          </View>
+        )}
+        <View accessibilityLabel={t('일일 퍼즐')}>
+          <Text accessibilityRole="header" style={styles.policyTitle}>{t('일일 퍼즐')}</Text>
+          {dailySummaries.map(renderHistoryItem)}
+        </View>
         <View style={styles.policyPanel}>
           <Text style={styles.policyTitle}>{t('기기 저장 기록')}</Text>
           <Text style={styles.smallText}>

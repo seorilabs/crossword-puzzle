@@ -7,6 +7,7 @@ export const englishCopy: Record<string, string> = {
   "오늘의 퍼즐을 모두 완성했어요.": "You’ve completed today’s puzzles.",
   "오늘의 퍼즐을 더 받으려면 앱을 업데이트해 주세요.": "Update the app for more daily puzzles.",
   "자유 풀기 기록": "Free play history",
+  "일일 퍼즐": "Daily puzzles",
   "{0}판 완료": "{0} puzzles completed",
   "지금 풀 수 있는 판이 없어요.":
     "No playable puzzles are available right now.",
