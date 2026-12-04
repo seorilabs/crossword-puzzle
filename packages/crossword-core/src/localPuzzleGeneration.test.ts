@@ -8,6 +8,7 @@ import {
 import {
   createLocalDaily,
   createLocalFree,
+  localDailyPuzzleId,
   puzzleAnswerLayoutHash,
   puzzleBoardHash,
   validateGeneratedPuzzle,
@@ -16,6 +17,7 @@ import {
   createLocalPuzzleRepository,
   type LocalLanguagePack,
 } from "./localPuzzleRepository.ts";
+import { shiftDateKey } from "./answerHistory.ts";
 import { dailyPuzzles, languageTelemetry } from "./dailyLanguage.ts";
 import { selectPlayablePuzzle } from "./continuousPlay.ts";
 import { createPuzzleSummary } from "./uiPolicy.ts";
@@ -143,8 +145,8 @@ test("the bundled pack can replay a canonical future slot while hiding it before
   const data = JSON.parse(
     readFileSync("packages/crossword-core/data/local-puzzles/en.json", "utf8"),
   ) as LocalLanguagePack;
-  let today = "2026-12-07";
-  const id = "en-20261208-1";
+  let today = shiftDateKey(data.start, -1);
+  const id = localDailyPuzzleId(data.language, data.start, 1);
   const repo = createLocalPuzzleRepository({
     language: "en",
     date: () => today,
@@ -156,8 +158,9 @@ test("the bundled pack can replay a canonical future slot while hiding it before
     },
   });
   assert.equal(await repo.getPuzzleById(id), null);
-  today = "2026-12-08";
+  today = data.start;
   const puzzle = await repo.getPuzzleById(id);
   assert.ok(puzzle);
+  assert.equal(puzzle.source, "local_daily");
   assert.equal(puzzleBoardHash(puzzle), data.calendar[0][0].hash);
 });
