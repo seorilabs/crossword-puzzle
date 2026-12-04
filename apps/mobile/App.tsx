@@ -2229,9 +2229,10 @@ function AppContent() {
       if (!isCurrentRequest()) return;
       await savePuzzleSnapshot(session.nextPuzzle, { required: true, startedAt: nextMission.lastStartedAt });
       if (!isCurrentRequest()) return;
+      await AsyncStorage.setItem(getMissionKey(nextMission.date, nextMission.puzzleId), JSON.stringify(nextMission));
+      if (!isCurrentRequest()) return;
       if (prepared) await localPuzzleRepository.rememberFree(session.nextPuzzle);
       if (!isCurrentRequest()) return;
-      await AsyncStorage.setItem(getMissionKey(nextMission.date, nextMission.puzzleId), JSON.stringify(nextMission));
       if (startAttempt) trackNewMission(session.nextPuzzle, nextMission, summary);
       applyPuzzleSession(session, true);
       setMission(nextMission);

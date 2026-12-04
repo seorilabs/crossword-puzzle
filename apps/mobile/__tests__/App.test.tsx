@@ -116,6 +116,41 @@ test('renders correctly', async () => {
   });
 }, 45_000);
 
+test('기록으로 이동한 뒤에 완료된 시작 저장은 화면을 되돌리지 않는다', async () => {
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(new Date());
+  const puzzle = createPuzzle(`ko-${today.replaceAll('-', '')}-1`, today);
+  const missionKey = `crossword-puzzle:mission:${today}:${puzzle.puzzleId}`;
+  loadPack.mockResolvedValue(bundledPack([puzzle]));
+  const setItem = jest.mocked(AsyncStorage.setItem);
+  const save = setItem.getMockImplementation()!;
+  let releaseSave!: () => void;
+  const pending = new Promise<void>(resolve => { releaseSave = resolve; });
+  const waitForSave = jest.fn();
+  setItem.mockImplementation(async (key, value) => {
+    if (key === missionKey) {
+      waitForSave();
+      await pending;
+    }
+    return save(key, value);
+  });
+  let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
+  try {
+    await ReactTestRenderer.act(async () => {
+      renderer = ReactTestRenderer.create(<App />);
+    });
+    const home = renderer!.root.findByType(TileHomeScreen);
+    await ReactTestRenderer.act(async () => home.props.onStart());
+    expect(waitForSave).toHaveBeenCalledTimes(1);
+    await ReactTestRenderer.act(async () => home.props.onHistory());
+    await ReactTestRenderer.act(async () => releaseSave());
+    expect(renderer!.root.findAllByType(TilePuzzleScreen)).toHaveLength(0);
+  } finally {
+    releaseSave();
+    setItem.mockImplementation(save);
+    ReactTestRenderer.act(() => renderer?.unmount());
+  }
+});
+
 test('홈에서 다시 불러오면 기존 확정 글자와 과거 힌트 값을 보존한다', async () => {
   const today = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Seoul',

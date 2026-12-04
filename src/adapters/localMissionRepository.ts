@@ -236,8 +236,9 @@ export function createLocalMissionRepository({
       }
     },
 
-    async saveMission(mission) {
+    async saveMission(mission, { required = false } = {}) {
       if (storage == null) {
+        if (required) throw new Error("Mission storage is unavailable");
         return;
       }
 
@@ -246,8 +247,8 @@ export function createLocalMissionRepository({
           getMissionKey(keyPrefix, mission.date, mission.puzzleId),
           JSON.stringify(mission),
         );
-      } catch {
-        // Local persistence is best effort.
+      } catch (error) {
+        if (required) throw error;
       }
     },
   };

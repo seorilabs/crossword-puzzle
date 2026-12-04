@@ -2587,10 +2587,11 @@ function App() {
         startedAt: nextMission.lastStartedAt,
       });
       if (!isCurrentRequest()) return;
+      if (startAttempt) await missionRepository.saveMission(nextMission, { required: true });
+      if (!isCurrentRequest()) return;
       if (prepared) await puzzleRepository.rememberFree(session.nextPuzzle);
       if (!isCurrentRequest()) return;
       if (startAttempt) {
-        await missionRepository.saveMission(nextMission);
         telemetry.impression("mission_start", {
           ...getPuzzleTelemetryParams(session.nextPuzzle),
           attempt_number: nextMission.attemptsUsed,

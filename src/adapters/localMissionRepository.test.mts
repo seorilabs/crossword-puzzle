@@ -3,7 +3,7 @@
 import { describe, it } from "node:test";
 import { strict as assert } from "node:assert";
 
-import { getRecentCompletionDates } from "./localMissionRepository.ts";
+import { createLocalMissionRepository, getRecentCompletionDates } from "./localMissionRepository.ts";
 import { getTodayDateKey } from "../../packages/crossword-core/src/puzzle.ts";
 
 // length/key(i) 열거를 지원하는 Web Storage 호환 메모리 저장소.
@@ -27,6 +27,16 @@ function shiftDate(key: string, deltaDays: number): string {
 }
 
 const PREFIX = "crossword-puzzle:mission";
+
+it("필수 시작 저장이 실패하면 호출자에게 오류를 전달한다", async () => {
+  const storage = createEnumerableStorage();
+  storage.setItem = () => { throw new Error("저장 공간 부족"); };
+  const repository = createLocalMissionRepository({ storage });
+  const mission = await repository.loadMission("2026-12-04", "ko-free-example", 3);
+
+  await assert.rejects(repository.saveMission(mission, { required: true }), /저장 공간 부족/u);
+  await assert.doesNotReject(repository.saveMission(mission));
+});
 
 describe("getRecentCompletionDates", () => {
   it("completedAt이 있는 최근 완료일만 오름차순으로 반환한다", () => {
