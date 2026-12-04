@@ -1,5 +1,5 @@
 import { t } from './languageRepository';
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Modal,
   Pressable,
@@ -60,6 +60,10 @@ export function TilePuzzleScreen({
 }: Props) {
   const [frame, setFrame] = useState({ width: 390, height: 844 });
   const [cluesOpen, setCluesOpen] = useState(false);
+  const boardRef = useRef<React.ElementRef<typeof View>>(null);
+  useEffect(() => {
+    boardRef.current?.focus?.();
+  }, [puzzle.puzzleId]);
   const compact = frame.height <= 780;
   const boardSize = Math.max(
     96,
@@ -190,6 +194,8 @@ export function TilePuzzleScreen({
       <View
         style={[s.board, { width: boardSize, height: boardSize }]}
         testID="tile-board"
+        ref={boardRef}
+        tabIndex={0}
         accessibilityLabel={t('퍼즐판')}
       >
         {puzzle.grid.map((row, y) => (

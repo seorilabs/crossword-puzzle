@@ -1,5 +1,5 @@
 import { t } from './languageRepository';
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type {
   PuzzleManifestItem,
@@ -43,6 +43,10 @@ export function TileHomeScreen({
   onSettings,
   onLicense,
 }: Props) {
+  const noticeRef = useRef<React.ElementRef<typeof View>>(null);
+  useEffect(() => {
+    if (notice) noticeRef.current?.focus?.();
+  }, [notice]);
   return (
     <ScrollView style={s.screen} contentContainerStyle={s.content}>
       <View style={s.nav}>
@@ -83,13 +87,15 @@ export function TileHomeScreen({
             </View>
           ))}
         </View>
-        <Text style={s.caption} accessibilityLiveRegion="polite">
+        <View ref={noticeRef} tabIndex={notice ? 0 : -1}>
+          <Text style={s.caption} accessibilityLiveRegion="polite">
           {notice || (loading ? t('새 판 준비 중')
             : !dailyAvailable && !loadError ? t('오늘의 퍼즐을 더 받으려면 앱을 업데이트해 주세요.')
             : started ? t('고른 글자는 그대로, 이어서 완성해요.')
             : completedToday === 5 ? t('오늘의 퍼즐을 모두 완성했어요.')
             : t('한 단어씩, 다음 판을 완성해요.'))}
-        </Text>
+          </Text>
+        </View>
         {loadError && (
           <Pressable accessibilityRole="button" onPress={onRetry} style={s.link}>
             <Text style={s.linkText}>{t('다시 불러오기')}</Text>

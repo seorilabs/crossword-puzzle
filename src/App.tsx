@@ -490,6 +490,7 @@ function formatEntryReference(
 
 function App() {
   const [language, setLanguage] = useState<ContentLanguage>(loadLanguage);
+  const puzzleLaunchEpoch = useRef(0);
   setUiLanguage(language);
   const [day, setDay] = useState(() => contentDate(language));
   const puzzleRepository = useMemo(
@@ -519,6 +520,7 @@ function App() {
       showHintToast(t("언어 설정을 저장하지 못했어요."));
       return;
     }
+    puzzleLaunchEpoch.current++;
     puzzleRepository.cancelGeneration();
     activeSessionRef.current = null;
     setLanguage(next);
@@ -544,7 +546,10 @@ function App() {
   const currentRouteRef = useRef(route);
   currentRouteRef.current = route;
   const navigate = useCallback((nextRoute: AppRoute, options: { replace?: boolean } = {}) => {
-    if (nextRoute !== "today" && nextRoute !== "result") puzzleRepository.cancelGeneration();
+    if (nextRoute !== "today" && nextRoute !== "result") {
+      puzzleLaunchEpoch.current++;
+      puzzleRepository.cancelGeneration();
+    }
     const path = getPathForRoute(nextRoute);
     if (window.location.pathname !== path) {
       if (options.replace) {
@@ -644,6 +649,8 @@ function App() {
     adapter: leaderboardAdapter,
     telemetry,
   });
+  const startErrorPending = useRef(false);
+  const hintToastRef = useRef<HTMLDivElement>(null);
   const [hintToast, setHintToast] = useState<{ id: number; message: string }>({
     id: 0,
     message: "",
@@ -1502,6 +1509,10 @@ function App() {
       return;
     }
 
+    if (startErrorPending.current) {
+      startErrorPending.current = false;
+      hintToastRef.current?.focus({ preventScroll: true });
+    }
     const toastId = hintToast.id;
     const timerId = window.setTimeout(() => {
       setHintToast((prev) =>
@@ -2525,14 +2536,17 @@ function App() {
     }
     puzzleStartRef.current = true;
     setPuzzleStarting(true);
+    const routeAtStart = currentRouteRef.current;
+    const requestEpoch = puzzleLaunchEpoch.current;
+    const isCurrentRequest = () =>
+      requestEpoch === puzzleLaunchEpoch.current && currentRouteRef.current === routeAtStart;
     try {
-      const routeAtStart = currentRouteRef.current;
       const startedAt = performance.now();
       const prepared = targetPuzzleId == null ? await puzzleRepository.prepareFree() : null;
-      if (currentRouteRef.current !== routeAtStart) return;
+      if (!isCurrentRequest()) return;
       const requestedId = targetPuzzleId ?? prepared?.puzzle.puzzleId;
       const session = requestedId ? await loadPuzzleSession(requestedId, prepared?.puzzle) : null;
-      if (currentRouteRef.current !== routeAtStart) return;
+      if (!isCurrentRequest()) return;
       if (targetPuzzleId == null || session?.nextPuzzle.source === "local_daily") {
         telemetry.impression("local_puzzle_prepare", {
           puzzle_source: targetPuzzleId == null ? "local_free" : "local_daily",
@@ -2543,6 +2557,7 @@ function App() {
 
       if (session == null) {
         setLoadState("fallback");
+        startErrorPending.current = true;
         setHintToast((prev) => ({
           id: prev.id + 1,
           message: t("퍼즐을 불러오지 못했어요. 다시 눌러주세요."),
@@ -2565,13 +2580,15 @@ function App() {
       const startAttempt =
         !alreadyStarted && nextMission.completedAt == null && getRemainingAttempts(nextMission) > 0;
       if (startAttempt) nextMission = startMissionAttempt(nextMission);
+      if (!isCurrentRequest()) return;
       await savePuzzleSnapshot(session.nextPuzzle, {
         required: true,
         completedAt: nextMission.completedAt,
         startedAt: nextMission.lastStartedAt,
       });
+      if (!isCurrentRequest()) return;
       if (prepared) await puzzleRepository.rememberFree(session.nextPuzzle);
-      if (currentRouteRef.current !== routeAtStart) return;
+      if (!isCurrentRequest()) return;
       if (startAttempt) {
         await missionRepository.saveMission(nextMission);
         telemetry.impression("mission_start", {
@@ -2623,7 +2640,10 @@ function App() {
         status: "loaded",
       });
     } catch {
-      showHintToast(t("퍼즐을 불러오거나 저장하지 못했어요. 다시 눌러주세요."));
+      if (isCurrentRequest()) {
+        startErrorPending.current = true;
+        showHintToast(t("퍼즐을 불러오거나 저장하지 못했어요. 다시 눌러주세요."));
+      }
     } finally {
       puzzleStartRef.current = false;
       setPuzzleStarting(false);
@@ -3012,7 +3032,7 @@ function App() {
       ) : null}
 
       {hintToast.message !== "" ? (
-        <div className="hintToast" role="status">
+        <div className="hintToast" role="status" ref={hintToastRef} tabIndex={-1}>
           {hintToast.message}
         </div>
       ) : null}
@@ -4037,7 +4057,8 @@ function HistoryScreen({
         </section>
       )}
 
-      <section className="historyList" aria-label={t("미션 기록")}>
+      <section className="historyList" aria-label={t("일일 퍼즐")}>
+        {dailyRecords.length > 0 && <h2>{t("일일 퍼즐")}</h2>}
         {dailyRecords.length > 0 ? (
           dailyRecords.map(renderArchiveRecord)
         ) : freeRecords.length === 0 ? (

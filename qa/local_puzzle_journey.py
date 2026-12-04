@@ -78,6 +78,10 @@ async def run(browser, options):
         (output / 'start-error.txt').write_text('\n'.join([await page.locator('body').inner_text(), *errors]))
         raise
     await board.wait_for()
+    await page.wait_for_function(
+        "selector => document.querySelector(selector)?.contains(document.activeElement)",
+        arg='[data-testid="tile-board"]' if native else '.tileBoard',
+    )
     puzzle_id = legacy['puzzleId'] if legacy else f'{language}-{day.replace("-", "")}-1'
 
     def key(name):

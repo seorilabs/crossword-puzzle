@@ -1,5 +1,5 @@
 import { t } from './languageRepository';
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
@@ -53,6 +53,10 @@ export function TileResultScreen({
   reminder,
 }: Props) {
   const insets = useSafeAreaInsets();
+  const noticeRef = useRef<React.ElementRef<typeof View>>(null);
+  useEffect(() => {
+    if (notice) noticeRef.current?.focus?.();
+  }, [notice]);
   const complete = completed === puzzle.entries.length;
   return (
     <View style={s.screen}>
@@ -112,9 +116,9 @@ export function TileResultScreen({
           <Text style={s.badge}>{best ? t('✧ 나의 최고 기록! ') : ''}</Text>
         ) : null}
         {notice ? (
-          <Text accessibilityRole="alert" style={s.lead}>
-            {notice}
-          </Text>
+          <View ref={noticeRef} tabIndex={0}>
+            <Text accessibilityRole="alert" style={s.lead}>{notice}</Text>
+          </View>
         ) : null}
         {leaderboardOpenFailed ? (
           <Text accessibilityRole="alert" style={s.lead}>

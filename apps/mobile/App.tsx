@@ -702,6 +702,7 @@ function getEntryCellKeys(entry: PuzzleEntry) {
 
 function AppContent() {
   const [language, setLanguage] = useState<ContentLanguage>('ko');
+  const puzzleLaunchEpoch = useRef(0);
   const [languageReady, setLanguageReady] = useState(false);
   const localPuzzleRepository = useMemo(() => createLocalPuzzleRepository({
     language,
@@ -748,6 +749,7 @@ function AppContent() {
       setNotice(t('언어 설정을 저장하지 못했어요.'));
       return;
     }
+    puzzleLaunchEpoch.current++;
     localPuzzleRepository.cancelGeneration();
     activeSessionRef.current = null;
     setLanguage(next);
@@ -927,7 +929,10 @@ function AppContent() {
   missionRef.current = mission;
 
   const navigateTo = useCallback((nextRoute: AppRoute) => {
-    if (nextRoute !== 'today' && nextRoute !== 'result') localPuzzleRepository.cancelGeneration();
+    if (nextRoute !== 'today' && nextRoute !== 'result') {
+      puzzleLaunchEpoch.current++;
+      localPuzzleRepository.cancelGeneration();
+    }
     currentRouteRef.current = nextRoute;
     setRoute(nextRoute);
   }, [localPuzzleRepository]);
@@ -2179,14 +2184,17 @@ function AppContent() {
     }
     puzzleStartRef.current = true;
     setPuzzleStarting(true);
+    const routeAtStart = currentRouteRef.current;
+    const requestEpoch = puzzleLaunchEpoch.current;
+    const isCurrentRequest = () =>
+      requestEpoch === puzzleLaunchEpoch.current && currentRouteRef.current === routeAtStart;
     try {
-      const routeAtStart = currentRouteRef.current;
       const startedAt = puzzleGenerationTime();
       const prepared = puzzleId == null ? await localPuzzleRepository.prepareFree() : null;
-      if (currentRouteRef.current !== routeAtStart) return;
+      if (!isCurrentRequest()) return;
       const targetId = puzzleId ?? prepared?.puzzle.puzzleId;
       const session = targetId ? await loadPuzzleSession(targetId, puzzlePack, prepared?.puzzle) : null;
-      if (currentRouteRef.current !== routeAtStart) return;
+      if (!isCurrentRequest()) return;
       if (puzzleId == null || session?.nextPuzzle.source === 'local_daily') {
         telemetry.impression('local_puzzle_prepare', {
           puzzle_source: puzzleId == null ? 'local_free' : 'local_daily',
@@ -2218,9 +2226,11 @@ function AppContent() {
       if (startAttempt) {
         nextMission = { ...startMissionAttempt(nextMission), pausedMs: 0, pausedAt: null };
       }
+      if (!isCurrentRequest()) return;
       await savePuzzleSnapshot(session.nextPuzzle, { required: true, startedAt: nextMission.lastStartedAt });
+      if (!isCurrentRequest()) return;
       if (prepared) await localPuzzleRepository.rememberFree(session.nextPuzzle);
-      if (currentRouteRef.current !== routeAtStart) return;
+      if (!isCurrentRequest()) return;
       await AsyncStorage.setItem(getMissionKey(nextMission.date, nextMission.puzzleId), JSON.stringify(nextMission));
       if (startAttempt) trackNewMission(session.nextPuzzle, nextMission, summary);
       applyPuzzleSession(session, true);
@@ -2248,7 +2258,7 @@ function AppContent() {
           : 'today',
       );
     } catch {
-      setNotice(t('퍼즐을 불러오거나 저장하지 못했어요. 다시 눌러주세요.'));
+      if (isCurrentRequest()) setNotice(t('퍼즐을 불러오거나 저장하지 못했어요. 다시 눌러주세요.'));
     } finally {
       puzzleStartRef.current = false;
       setPuzzleStarting(false);

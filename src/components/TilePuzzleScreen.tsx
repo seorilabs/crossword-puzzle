@@ -1,5 +1,5 @@
 import { t } from "../adapters/languageRepository";
-import { useMemo, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import {
   buildCellEntries,
   buildStartLabels,
@@ -51,6 +51,10 @@ export function TilePuzzleScreen({
   guide,
 }: TilePuzzleScreenProps) {
   const [cluesOpen, setCluesOpen] = useState(false);
+  const boardRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    boardRef.current?.focus({ preventScroll: true });
+  }, [puzzle.puzzleId]);
   const completed = getCompletedEntries(puzzle.entries, state.cellValues);
   const entry =
     puzzle.entries.find((e) => e.id === state.progress.entryId) ??
@@ -154,6 +158,8 @@ export function TilePuzzleScreen({
       <div className="tileBoardWrap">
         <div
           className="tileBoard"
+          ref={boardRef}
+          tabIndex={-1}
           style={{ "--tile-cols": puzzle.gridSize } as CSSProperties}
           aria-label={t("퍼즐판")}
         >
