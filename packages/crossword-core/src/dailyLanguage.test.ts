@@ -66,7 +66,7 @@ test("AC-3 one streak day per content language and date including legacy Korean"
   );
   assert.deepEqual(
     languageTelemetry({ language: "en", dailySequence: 3 }, "en"),
-    { content_language: "en", ui_language: "en", daily_sequence: 3 },
+    { content_language: "en", ui_language: "en", daily_sequence: 3, puzzle_source: "published" },
   );
 });
 test("AC-3 a legacy Korean board stays resumable and does not create a sixth daily slot", () => {

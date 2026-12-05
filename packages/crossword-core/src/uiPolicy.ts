@@ -233,6 +233,7 @@ export function getPuzzlePackAlias(source: PuzzleAliasSource) {
 
 export function createPuzzleSummary(puzzle: Puzzle): PuzzleManifestItem {
   return {
+    source: puzzle.source,
     alias: puzzle.alias ?? getPuzzlePackAlias(puzzle),
     language: puzzle.language,
     dailySequence: puzzle.dailySequence,

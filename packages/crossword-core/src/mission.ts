@@ -13,7 +13,8 @@ export type DailyMissionRepository = {
     puzzleId: string,
     maxAttempts: number,
   ): Promise<DailyMissionState>;
-  saveMission(mission: DailyMissionState): Promise<void>;
+  saveMission(mission: DailyMissionState, options?: { required?: boolean }): Promise<void>;
+  removeMission(date: string, puzzleId: string): Promise<void>;
 };
 
 export function createDailyMissionState(

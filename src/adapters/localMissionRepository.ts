@@ -1,6 +1,7 @@
 import { getUiLanguage } from "./languageRepository.ts";
 import {
   contentDate,
+  isFreePuzzleId,
   type ContentLanguage,
 } from "../../packages/crossword-core/src/dailyLanguage.ts";
 import {
@@ -13,6 +14,7 @@ import { computeConsecutiveStreakDays } from "../../packages/crossword-core/src/
 type KeyValueStorage = {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
+  removeItem?(key: string): void;
 };
 
 type LocalMissionRepositoryOptions = {
@@ -116,7 +118,9 @@ function scanCompletedDates(
     // New key format:    "{prefix}:{date}:{puzzleId}"
     const date = sepIdx < 0 ? rest : rest.slice(0, sepIdx);
 
-    const english = sepIdx >= 0 && rest.slice(sepIdx + 1).startsWith("en-");
+    const puzzleId = sepIdx >= 0 ? rest.slice(sepIdx + 1) : undefined;
+    if (isFreePuzzleId(puzzleId)) continue;
+    const english = puzzleId?.startsWith("en-") ?? false;
     if (english !== (language === "en")) continue;
 
     try {
@@ -217,7 +221,7 @@ export function createLocalMissionRepository({
       try {
         const raw =
           storage.getItem(getMissionKey(keyPrefix, date, puzzleId)) ??
-          storage.getItem(getLegacyMissionKey(keyPrefix, date));
+          (isFreePuzzleId(puzzleId) ? null : storage.getItem(getLegacyMissionKey(keyPrefix, date)));
         if (raw == null) {
           return createDailyMissionState(date, puzzleId, maxAttempts);
         }
@@ -233,8 +237,9 @@ export function createLocalMissionRepository({
       }
     },
 
-    async saveMission(mission) {
+    async saveMission(mission, { required = false } = {}) {
       if (storage == null) {
+        if (required) throw new Error("Mission storage is unavailable");
         return;
       }
 
@@ -243,9 +248,13 @@ export function createLocalMissionRepository({
           getMissionKey(keyPrefix, mission.date, mission.puzzleId),
           JSON.stringify(mission),
         );
-      } catch {
-        // Local persistence is best effort.
+      } catch (error) {
+        if (required) throw error;
       }
+    },
+
+    async removeMission(date, puzzleId) {
+      storage?.removeItem?.(getMissionKey(keyPrefix, date, puzzleId));
     },
   };
 }

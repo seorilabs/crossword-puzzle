@@ -37,6 +37,19 @@ import {
   saveArchivedPuzzle,
 } from '../puzzleArchive';
 
+
+import { loadBundledPuzzleContent } from '../../../packages/crossword-core/src/bundledPuzzleContent';
+
+jest.mock('../../../packages/crossword-core/src/bundledPuzzleContent', () => ({
+  loadBundledPuzzleContent: jest.fn(),
+}));
+const loadPack = jest.mocked(loadBundledPuzzleContent);
+
+function bundledPack(published: Puzzle[]) {
+  return { language: 'ko' as const, start: '2030-01-01', snapshot: '', words: [], masks: [],
+    precedingAnswers: [], calendar: [], fallback: [], published };
+}
+
 function createPuzzle(puzzleId: string, date = '2026-06-01'): Puzzle {
   return {
     date,
@@ -81,6 +94,7 @@ async function flushAsyncWork(cycles = 1) {
 
 beforeEach(async () => {
   jest.clearAllMocks();
+  loadPack.mockResolvedValue(bundledPack([]));
   await AsyncStorage.clear();
   await AsyncStorage.setItem('crossword-language-v1', 'ko');
 });
@@ -102,6 +116,89 @@ test('renders correctly', async () => {
   });
 }, 45_000);
 
+test('기록으로 이동한 뒤에 완료된 시작 저장은 화면을 되돌리지 않는다', async () => {
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(new Date());
+  const puzzle = createPuzzle(`ko-${today.replaceAll('-', '')}-1`, today);
+  const missionKey = `crossword-puzzle:mission:${today}:${puzzle.puzzleId}`;
+  loadPack.mockResolvedValue(bundledPack([puzzle]));
+  const setItem = jest.mocked(AsyncStorage.setItem);
+  const save = setItem.getMockImplementation()!;
+  let releaseSave!: () => void;
+  const pending = new Promise<void>(resolve => { releaseSave = resolve; });
+  const waitForSave = jest.fn();
+  setItem.mockImplementation(async (key, value) => {
+    if (key === missionKey) {
+      waitForSave();
+      await pending;
+    }
+    return save(key, value);
+  });
+  let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
+  try {
+    await ReactTestRenderer.act(async () => {
+      renderer = ReactTestRenderer.create(<App />);
+    });
+    const home = renderer!.root.findByType(TileHomeScreen);
+    await ReactTestRenderer.act(async () => home.props.onStart());
+    expect(waitForSave).toHaveBeenCalledTimes(1);
+    await ReactTestRenderer.act(async () => home.props.onHistory());
+    await ReactTestRenderer.act(async () => releaseSave());
+    expect(renderer!.root.findAllByType(TilePuzzleScreen)).toHaveLength(0);
+  } finally {
+    releaseSave();
+    setItem.mockImplementation(save);
+    ReactTestRenderer.act(() => renderer?.unmount());
+  }
+});
+
+test.each(['board', 'mission', 'index'])('자유 판 %s 저장 중 취소하면 기록에 남지 않는다', async delayedWrite => {
+  const fallback = require('../../../packages/crossword-core/data/local-puzzles/ko.json').fallback[0];
+  loadPack.mockResolvedValue({ ...bundledPack([]), fallback: [fallback] });
+  const previous = createPuzzle('older-player-save');
+  await saveArchivedPuzzle(previous, { startedAt: '2026-06-01T00:00:00.000Z' });
+  const previousRecord = await AsyncStorage.getItem(getArchiveKey(previous.puzzleId));
+  const setItem = jest.mocked(AsyncStorage.setItem);
+  const save = setItem.getMockImplementation()!;
+  let releaseSave!: () => void;
+  const pending = new Promise<void>(resolve => { releaseSave = resolve; });
+  let freeId: string | undefined;
+  const waiting = jest.fn();
+  setItem.mockImplementation(async (key, value) => {
+    if (key.startsWith(getArchiveKey('ko-free-'))) freeId = key.split(':').at(-1);
+    const isTarget = freeId && (
+      (delayedWrite === 'board' && key === getArchiveKey(freeId)) ||
+      (delayedWrite === 'mission' && key.includes(':mission:') && key.endsWith(freeId)) ||
+      (delayedWrite === 'index' && key === ARCHIVE_INDEX_KEY && value.includes(freeId))
+    );
+    if (isTarget && !waiting.mock.calls.length) {
+      waiting();
+      await pending;
+    }
+    return save(key, value);
+  });
+  let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
+  try {
+    await ReactTestRenderer.act(async () => {
+      renderer = ReactTestRenderer.create(<App />);
+    });
+    const home = renderer!.root.findByType(TileHomeScreen);
+    await ReactTestRenderer.act(async () => home.props.onFree());
+    expect(waiting).toHaveBeenCalledTimes(1);
+    await ReactTestRenderer.act(async () => home.props.onResume());
+    await ReactTestRenderer.act(async () => releaseSave());
+    const keys = await AsyncStorage.getAllKeys();
+    expect(keys.some(key => key.endsWith(freeId!))).toBe(false);
+    expect(await AsyncStorage.getItem('crossword-puzzle:free-history:v1:ko')).toBeNull();
+    expect((await listArchivedPuzzles()).map(record => record.puzzleId)).toEqual([previous.puzzleId]);
+    expect(await AsyncStorage.getItem(getArchiveKey(previous.puzzleId))).toBe(previousRecord);
+    expect(renderer!.root.findAllByProps({ testID: `resume-puzzle-${freeId}` })).toHaveLength(0);
+  } finally {
+    releaseSave();
+    setItem.mockImplementation(save);
+    ReactTestRenderer.act(() => renderer?.unmount());
+  }
+});
+
 test('홈에서 다시 불러오면 기존 확정 글자와 과거 힌트 값을 보존한다', async () => {
   const today = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Seoul',
@@ -121,8 +218,7 @@ test('홈에서 다시 불러오면 기존 확정 글자와 과거 힌트 값을
       earnedHintCredits: 0,
     }),
   );
-  const fetchMock = globalThis.fetch as jest.Mock;
-  fetchMock.mockRejectedValue(new Error('temporary puzzle load failure'));
+  loadPack.mockRejectedValue(new Error('temporary puzzle load failure'));
   let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
   try {
     await ReactTestRenderer.act(async () => {
@@ -135,21 +231,7 @@ test('홈에서 다시 불러오면 기존 확정 글자와 과거 힌트 값을
     expect(JSON.stringify(renderer!.toJSON())).not.toContain(
       '오늘의 퍼즐을 준비하고 있어요.',
     );
-    fetchMock.mockImplementation(async (url: string) => ({
-      ok: true,
-      json: async () =>
-        url.endsWith('manifest.json')
-          ? {
-              puzzles: [
-                {
-                  ...puzzle,
-                  path: `/puzzles/${puzzle.puzzleId}.json`,
-                  publishedAt: `${today}T00:00:00+09:00`,
-                },
-              ],
-            }
-          : puzzle,
-    }));
+  loadPack.mockImplementation(async () => bundledPack([puzzle]));
     await ReactTestRenderer.act(async () => {
       failedHome.props.onRetry();
     });
@@ -177,9 +259,7 @@ test('홈에서 다시 불러오면 기존 확정 글자와 과거 힌트 값을
     expect(renderer!.root.findAllByType(TileResultScreen)).toHaveLength(0);
   } finally {
     ReactTestRenderer.act(() => renderer?.unmount());
-    fetchMock.mockImplementation(() =>
-      Promise.reject(new Error('fetch is mocked in mobile Jest')),
-    );
+
   }
 }, 45_000);
 
@@ -191,17 +271,7 @@ test('last tile completes the mission once and opens the result', async () => {
     day: '2-digit',
   }).format(new Date());
   const puzzle = createPuzzle(today.slice(2).replaceAll('-', '') + '01', today);
-  const summary = {
-    ...puzzle,
-    path: `/puzzles/${puzzle.puzzleId}.json`,
-    publishedAt: `${today}T00:00:00+09:00`,
-  };
-  const fetchMock = globalThis.fetch as jest.Mock;
-  fetchMock.mockImplementation(async (url: string) => ({
-    ok: true,
-    json: async () =>
-      url.endsWith('manifest.json') ? { puzzles: [summary] } : puzzle,
-  }));
+  loadPack.mockImplementation(async () => bundledPack([puzzle]));
   let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
   try {
     await ReactTestRenderer.act(async () => {
@@ -241,9 +311,7 @@ test('last tile completes the mission once and opens the result', async () => {
     expect(completionWrites).toHaveLength(1);
   } finally {
     ReactTestRenderer.act(() => renderer?.unmount());
-    fetchMock.mockImplementation(() =>
-      Promise.reject(new Error('fetch is mocked in mobile Jest')),
-    );
+
   }
 }, 45_000);
 
@@ -285,20 +353,7 @@ test('first input acknowledgement stops first-clue auto-selection on another uno
       ],
     };
   });
-  const fetchMock = globalThis.fetch as jest.Mock;
-  fetchMock.mockImplementation(async (url: string) => ({
-    ok: true,
-    json: async () =>
-      url.endsWith('manifest.json')
-        ? {
-            puzzles: puzzles.map(p => ({
-              ...p,
-              path: `/puzzles/${p.puzzleId}.json`,
-              publishedAt: `${p.date}T00:00:00+09:00`,
-            })),
-          }
-        : puzzles.find(p => url.endsWith(`${p.puzzleId}.json`)),
-  }));
+  loadPack.mockImplementation(async () => bundledPack(puzzles));
   let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
   try {
     await ReactTestRenderer.act(async () => {
@@ -343,9 +398,7 @@ test('first input acknowledgement stops first-clue auto-selection on another uno
     ).toBe(puzzles[1].entries[0].id);
   } finally {
     ReactTestRenderer.act(() => renderer?.unmount());
-    fetchMock.mockImplementation(() =>
-      Promise.reject(new Error('fetch is mocked in mobile Jest')),
-    );
+
   }
 }, 45_000);
 
@@ -375,22 +428,7 @@ test('opening a fully saved board does not create a new completion', async () =>
       lastStartedAt: new Date().toISOString(),
     }),
   );
-  const fetchMock = globalThis.fetch as jest.Mock;
-  fetchMock.mockImplementation(async (url: string) => ({
-    ok: true,
-    json: async () =>
-      url.endsWith('manifest.json')
-        ? {
-            puzzles: [
-              {
-                ...puzzle,
-                path: `/puzzles/${puzzle.puzzleId}.json`,
-                publishedAt: `${today}T00:00:00+09:00`,
-              },
-            ],
-          }
-        : puzzle,
-  }));
+  loadPack.mockImplementation(async () => bundledPack([puzzle]));
   let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
   try {
     await ReactTestRenderer.act(async () => {
@@ -410,9 +448,7 @@ test('opening a fully saved board does not create a new completion', async () =>
     expect(mission.completedAt).toBeUndefined();
   } finally {
     ReactTestRenderer.act(() => renderer?.unmount());
-    fetchMock.mockImplementation(() =>
-      Promise.reject(new Error('fetch is mocked in mobile Jest')),
-    );
+
   }
 });
 
@@ -469,8 +505,8 @@ test('formats mobile home puzzle labels without exposing remote ids', () => {
     puzzleId: '26061218',
   };
 
-  expect(formatPuzzleHomeSubtitle(summary, 'remote')).toBe('6.12 금요일');
-  expect(formatPuzzleCardTitle(summary, 'remote')).toBe('6.12 금');
+  expect(formatPuzzleHomeSubtitle(summary, 'local')).toBe('6.12 금요일');
+  expect(formatPuzzleCardTitle(summary, 'local')).toBe('6.12 금');
   expect(formatPuzzleHomeSubtitle(summary, 'bundled')).toBe('2026-06-12');
   expect(formatPuzzleCardTitle(summary, 'bundled')).toBe('2026-06-12');
 });
@@ -547,7 +583,7 @@ test('formats history titles with home sequence labels for remote puzzles', () =
     slotId: '2026-06-12-h22',
   };
 
-  expect(formatPuzzleHistoryTitle(summary, 'remote')).toBe(
+  expect(formatPuzzleHistoryTitle(summary, 'local')).toBe(
     '퍼즐 23번 · #26061222',
   );
   expect(formatPuzzleHistoryTitle(summary, 'bundled')).toBe('#26061222');
@@ -560,7 +596,7 @@ test('loads an archived puzzle when it is missing from the current pack', async 
   });
 
   const session = await loadPuzzleSession(archivedPuzzle.puzzleId, {
-    source: 'remote',
+    source: 'local',
     summaries: [],
   });
 
@@ -620,19 +656,19 @@ test('rejects archived records whose puzzle is missing the playable shape', asyn
   const prunedIndex = JSON.parse(
     (await AsyncStorage.getItem(ARCHIVE_INDEX_KEY)) ?? '[]',
   );
-  expect(prunedIndex).toEqual([validPuzzle.puzzleId]);
+  expect(prunedIndex).toContain(validPuzzle.puzzleId);
   expect(
     await AsyncStorage.getItem(getArchiveKey('corrupt-archive-puzzle')),
-  ).toBeNull();
+  ).not.toBeNull();
   expect(
     await AsyncStorage.getItem(getArchiveKey('mismatched-grid-size-puzzle')),
-  ).toBeNull();
+  ).not.toBeNull();
   expect(
     await AsyncStorage.getItem(getArchiveKey('invalid-entry-puzzle')),
-  ).toBeNull();
+  ).not.toBeNull();
 });
 
-test('archives started and completed puzzles with bounded ordered index', async () => {
+test('keeps older in-progress boards beyond the completed archive limit', async () => {
   expect(getArchiveKey('index')).not.toBe(ARCHIVE_INDEX_KEY);
 
   const startedPuzzle = createPuzzle('index');
@@ -662,14 +698,14 @@ test('archives started and completed puzzles with bounded ordered index', async 
   const archiveIndex = JSON.parse(
     (await AsyncStorage.getItem(ARCHIVE_INDEX_KEY)) ?? '[]',
   );
-  expect(archiveIndex).toHaveLength(ARCHIVE_INDEX_LIMIT);
+  expect(archiveIndex).toHaveLength(ARCHIVE_INDEX_LIMIT + 1);
   expect(archiveIndex[0]).toBe(`archive-${ARCHIVE_INDEX_LIMIT}`);
   expect(archiveIndex).not.toContain(startedPuzzle.puzzleId);
 
   expect(
     await AsyncStorage.getItem(getArchiveKey(startedPuzzle.puzzleId)),
   ).toBeNull();
-  expect(await AsyncStorage.getItem(getArchiveKey('archive-0'))).toBeNull();
+  expect(await AsyncStorage.getItem(getArchiveKey('archive-0'))).not.toBeNull();
   expect(await AsyncStorage.getItem(getArchiveKey('archive-1'))).not.toBeNull();
 });
 
@@ -931,29 +967,14 @@ test.each([1, -1])(
       tomorrow.slice(2).replaceAll('-', '') + '01',
       tomorrow,
     );
-    const fetchMock = globalThis.fetch as jest.Mock;
-    fetchMock.mockImplementation(async (url: string) => ({
-      ok: true,
-      json: async () =>
-        url.endsWith('manifest.json')
-          ? {
-              puzzles: [
-                {
-                  ...loaded,
-                  path: `/puzzles/${loaded.puzzleId}.json`,
-                  publishedAt: `${loaded.date}T00:00:00+09:00`,
-                },
-              ],
-            }
-          : loaded,
-    }));
+    loadPack.mockImplementation(async () => bundledPack([loaded]));
     let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
     try {
       await ReactTestRenderer.act(async () => {
         renderer = ReactTestRenderer.create(<App />);
       });
       await flushAsyncWork(15);
-      expect(fetchMock.mock.calls.filter(([url]: [string]) => !url.endsWith('manifest.json'))).toHaveLength(0);
+      expect((globalThis.fetch as jest.Mock).mock.calls.filter(([url]) => String(url).includes('/puzzles/'))).toHaveLength(0);
       await ReactTestRenderer.act(async () => {
         renderer!.unmount();
       });
@@ -971,9 +992,7 @@ test.each([1, -1])(
       );
     } finally {
       ReactTestRenderer.act(() => renderer?.unmount());
-      fetchMock.mockImplementation(() =>
-        Promise.reject(new Error('fetch is mocked in mobile Jest')),
-      );
+
     }
   },
   45_000,

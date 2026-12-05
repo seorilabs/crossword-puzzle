@@ -1,5 +1,5 @@
 import { t } from "../adapters/languageRepository";
-import { useMemo, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import {
   buildCellEntries,
   buildStartLabels,
@@ -10,6 +10,7 @@ import {
   getCompletedEntries,
   getEntryCells,
   getLetterTiles,
+  isFreePuzzleId,
   type LetterTileState,
   type Puzzle,
 } from "../../packages/crossword-core/src";
@@ -50,6 +51,10 @@ export function TilePuzzleScreen({
   guide,
 }: TilePuzzleScreenProps) {
   const [cluesOpen, setCluesOpen] = useState(false);
+  const boardRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    boardRef.current?.focus({ preventScroll: true });
+  }, [puzzle.puzzleId]);
   const completed = getCompletedEntries(puzzle.entries, state.cellValues);
   const entry =
     puzzle.entries.find((e) => e.id === state.progress.entryId) ??
@@ -101,7 +106,7 @@ export function TilePuzzleScreen({
   return (
     <section
       className="tileGame"
-      aria-label={t("오늘의 타일 퍼즐")}
+      aria-label={t(isFreePuzzleId(puzzle.puzzleId) ? "자유 풀기" : "오늘의 타일 퍼즐")}
       style={{ "--tile-text-scale": textScale } as CSSProperties}
     >
       <header className="tileNav">
@@ -109,7 +114,7 @@ export function TilePuzzleScreen({
           ‹
         </button>
         <h1>
-          {t("오늘의 퍼즐")}{" "}
+          {t(isFreePuzzleId(puzzle.puzzleId) ? "자유 풀기" : "오늘의 퍼즐")}{" "}
           <small className="tileCompactProgress">
             {completed.length}/{puzzle.entries.length}
           </small>
@@ -153,6 +158,8 @@ export function TilePuzzleScreen({
       <div className="tileBoardWrap">
         <div
           className="tileBoard"
+          ref={boardRef}
+          tabIndex={-1}
           style={{ "--tile-cols": puzzle.gridSize } as CSSProperties}
           aria-label={t("퍼즐판")}
         >

@@ -11,6 +11,9 @@ export function puzzleLanguage(value: {
 }): ContentLanguage {
   return value.language ?? "ko";
 }
+export function isFreePuzzleId(puzzleId: string | undefined): boolean {
+  return puzzleId != null && /^(ko|en)-free-/.test(puzzleId);
+}
 export function languagePolicy(language: ContentLanguage) {
   return {
     words: language === "ko" ? ([18, 22] as const) : ([12, 18] as const),
@@ -66,7 +69,7 @@ export function dailyPuzzles(
   date: string,
 ): PuzzleManifestItem[] {
   const candidates = rows.filter(
-    (row) => puzzleLanguage(row) === language && row.date === date,
+    (row) => puzzleLanguage(row) === language && row.date === date && !isFreePuzzleId(row.puzzleId),
   );
   const modern = candidates.filter(
     (row) =>
@@ -97,12 +100,14 @@ export function dailyCompletionDates(
   ].sort();
 }
 export function languageTelemetry(
-  puzzle: { language?: ContentLanguage; dailySequence?: number },
+  puzzle: Partial<Pick<PuzzleManifestItem, "language" | "dailySequence" | "puzzleId" | "source">>,
   uiLanguage: ContentLanguage,
-) {
-  return {
+): Record<string, string | number> {
+  const params: Record<string, string | number> = {
     content_language: puzzleLanguage(puzzle),
     ui_language: uiLanguage,
-    daily_sequence: puzzle.dailySequence ?? 1,
+    puzzle_source: puzzle.source ?? "published",
   };
+  if (!isFreePuzzleId(puzzle.puzzleId)) params.daily_sequence = puzzle.dailySequence ?? 1;
+  return params;
 }

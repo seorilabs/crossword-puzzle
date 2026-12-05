@@ -1,5 +1,5 @@
 import { t } from './languageRepository';
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Modal,
   Pressable,
@@ -17,6 +17,7 @@ import {
   getCompletedEntries,
   getEntryCells,
   getLetterTiles,
+  isFreePuzzleId,
   selectLetterEntry,
   type LetterTileState,
   type Puzzle,
@@ -59,6 +60,10 @@ export function TilePuzzleScreen({
 }: Props) {
   const [frame, setFrame] = useState({ width: 390, height: 844 });
   const [cluesOpen, setCluesOpen] = useState(false);
+  const boardRef = useRef<React.ElementRef<typeof View>>(null);
+  useEffect(() => {
+    boardRef.current?.focus?.();
+  }, [puzzle.puzzleId]);
   const compact = frame.height <= 780;
   const boardSize = Math.max(
     96,
@@ -137,7 +142,7 @@ export function TilePuzzleScreen({
           <Text style={s.back}>‹</Text>
         </Pressable>
         <Text style={s.title}>
-          {t('오늘의 퍼즐')}
+          {t(isFreePuzzleId(puzzle.puzzleId) ? '자유 풀기' : '오늘의 퍼즐')}
           {compact ? `  ${completed.length}/${puzzle.entries.length}` : ''}
         </Text>
         {onPause ? (
@@ -189,6 +194,8 @@ export function TilePuzzleScreen({
       <View
         style={[s.board, { width: boardSize, height: boardSize }]}
         testID="tile-board"
+        ref={boardRef}
+        tabIndex={0}
         accessibilityLabel={t('퍼즐판')}
       >
         {puzzle.grid.map((row, y) => (

@@ -35,10 +35,6 @@ const profileSource = readFileSync(
 const webSource = readFileSync(join(root, "src/App.tsx"), "utf8");
 const webLabelSource = readFileSync(join(root, "src/puzzleLabels.ts"), "utf8");
 const mobileSource = readFileSync(join(root, "apps/mobile/App.tsx"), "utf8");
-const aitWorkflowSource = readFileSync(
-  join(root, ".github/workflows/deploy-apps-in-toss.yml"),
-  "utf8",
-);
 
 describe("일간 퍼즐 전달 계약", () => {
   it("AC-3: 전환 전 Job은 기존 두 난이도와 보관 14판을 유지한다", () => {
@@ -80,17 +76,16 @@ describe("일간 퍼즐 전달 계약", () => {
     }
   });
 
-  it("AC-5: AIT·Android·iOS는 같은 manifest와 공용 난이도 라벨을 사용한다", () => {
+  it("AC-5: AIT·Android·iOS는 앱에 포함된 같은 단어집과 공용 난이도 라벨을 사용한다", () => {
     expect(webLabelSource).toContain(
       'export { formatDifficultyLabel } from "../packages/crossword-core/src"',
     );
     expect(mobileSource).toContain("from '../../packages/crossword-core/src';");
-    expect(aitWorkflowSource).toContain(
-      "https://crossword-puzzle-79ae0.web.app",
-    );
-    expect(mobileSource).toContain(
-      "const REMOTE_PUZZLE_PACK_BASE_URL = 'https://crossword-puzzle-79ae0.web.app';",
-    );
+    for (const source of [webSource, mobileSource]) {
+      expect(source).toContain("loadBundledPuzzleContent(language)");
+      expect(source).toContain("createLocalPuzzleRepository(");
+      expect(source).not.toContain("https://crossword-puzzle-79ae0.web.app");
+    }
   });
 
   it("AC-7: 사전 뜻풀이 전체 풀을 seed별 후보 추출에 사용한다", () => {

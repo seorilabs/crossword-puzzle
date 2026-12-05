@@ -1,0 +1,39 @@
+{
+  "schemaVersion": 1,
+  "level": "L3",
+  "baseline": "v1.4.1",
+  "changedFeatures": [
+    "daily-puzzle-delivery",
+    "crossword-play",
+    "progress-and-archive",
+    "puzzle-progress-persistence",
+    "results-and-share",
+    "records-leaderboard",
+    "puzzle-pack-generation",
+    "puzzle-image-retention",
+    "puzzle-pack-monitoring",
+    "platform-ads",
+    "analytics",
+    "bilingual-five-daily"
+  ],
+  "environments": ["dev"],
+  "redesign": true,
+  "foundationRerun": true,
+  "floorOverrides": [
+    {
+      "rule": "foundation",
+      "featureId": "platform-ads",
+      "reason": "자유 풀기 완료가 기존 완료 광고 경로에 들어가도록 하고 같은 이력을 공유한다. SDK 연결과 지면, 권한, 동의와 원격 값은 기존 경로를 사용하며 실제 App의 세 마켓 개발 실행에서 광고 경계를 대체해 시간, 상한, 늦은 콜백, 실패와 화면 순서를 확인한다."
+    },
+    {
+      "rule": "foundation",
+      "featureId": "analytics",
+      "reason": "퍼즐 출처와 생성·복원 측정 매개변수를 기존 이벤트 계약에 연결한다. SDK 호출과 권한은 유지하며 실제 App의 세 마켓 개발 실행에서 발생 이벤트를 수집하고 공개 후 공급자 수신과 실제 광고 노출을 별도로 확인한다."
+    }
+  ],
+  "release": {
+    "markets": ["apps-in-toss", "google-play", "app-store", "service"],
+    "until": "public",
+    "rollout": 1
+  }
+}

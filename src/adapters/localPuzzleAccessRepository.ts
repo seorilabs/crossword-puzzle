@@ -20,6 +20,9 @@ export type PuzzleArchiveRecord = {
 };
 
 export type PuzzleArchiveSaveOptions = {
+  required?: boolean;
+  prepareLaunch?: boolean;
+  canPublishLaunch?: () => boolean;
   completedAt?: string;
   hintCount?: number;
   revealUsed?: boolean;
@@ -163,6 +166,7 @@ export function createLocalPuzzleArchiveRepository({
 
     async savePuzzle(puzzle: Puzzle, options: PuzzleArchiveSaveOptions = {}) {
       if (storage == null) {
+        if (options.required) throw new Error("Puzzle archive storage is unavailable");
         return;
       }
 
@@ -183,6 +187,10 @@ export function createLocalPuzzleArchiveRepository({
           revealUsed: options.revealUsed ?? previous?.revealUsed,
           startedAt: previous?.startedAt ?? options.startedAt,
         };
+        storage.setItem(recordKey, JSON.stringify(nextRecord));
+        if (options.prepareLaunch || options.canPublishLaunch?.() === false) {
+          return;
+        }
         const nextIndex = [
           puzzle.puzzleId,
           ...readArchiveIndex(storage, keyPrefix).filter(
@@ -190,11 +198,20 @@ export function createLocalPuzzleArchiveRepository({
           ),
         ];
 
-        storage.setItem(recordKey, JSON.stringify(nextRecord));
         writeArchiveIndex(storage, keyPrefix, nextIndex);
-      } catch {
+      } catch (error) {
+        if (options.required) throw error;
         // Local persistence is best effort.
       }
+    },
+
+    async discardUnopenedPuzzle(puzzleId: string) {
+      if (storage == null) return;
+      const index = readArchiveIndex(storage, keyPrefix);
+      if (index.includes(puzzleId)) {
+        writeArchiveIndex(storage, keyPrefix, index.filter(id => id !== puzzleId));
+      }
+      storage.removeItem(getArchiveRecordKey(keyPrefix, puzzleId));
     },
   };
 }

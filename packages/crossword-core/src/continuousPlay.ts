@@ -1,4 +1,4 @@
-import { puzzleLanguage, type ContentLanguage } from "./dailyLanguage.ts";
+import { isFreePuzzleId, puzzleLanguage, type ContentLanguage } from "./dailyLanguage.ts";
 import type { PuzzleManifestItem } from "./types.ts";
 
 export type PlayableState = {
@@ -55,11 +55,17 @@ export function selectPlayablePuzzle(
   language: ContentLanguage,
   today: string,
   excludeId?: string,
+  todayOrInProgress = false,
 ): PuzzleManifestItem | undefined {
   const unique = new Map(rows.map((row) => [row.puzzleId, row]));
   const candidates = [...unique.values()].filter((row) => {
     const state = states[row.puzzleId];
+    const started = state?.hasProgress || (state?.attemptsUsed ?? 0) > 0;
+    const eligible = todayOrInProgress
+      ? started || (row.date === today && !isFreePuzzleId(row.puzzleId))
+      : !isFreePuzzleId(row.puzzleId);
     return (
+      eligible &&
       puzzleLanguage(row) === language &&
       row.date <= today &&
       row.puzzleId !== excludeId &&

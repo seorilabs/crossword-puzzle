@@ -56,7 +56,10 @@ export type PuzzleMetrics = {
   wordCount: number;
 };
 
+export type PuzzleSource = "published" | "local_daily" | "local_free";
+
 export type Puzzle = {
+  source?: PuzzleSource;
   language?: import("./dailyLanguage.ts").ContentLanguage;
   dailySequence?: number;
   alias?: string;
@@ -107,6 +110,7 @@ export type PuzzleSlotValidation = {
 };
 
 export type PuzzleManifestItem = {
+  source?: PuzzleSource;
   language?: import("./dailyLanguage.ts").ContentLanguage;
   dailySequence?: number;
   alias?: string;

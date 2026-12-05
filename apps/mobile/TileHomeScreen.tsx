@@ -1,5 +1,5 @@
 import { t } from './languageRepository';
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type {
   PuzzleManifestItem,
@@ -8,14 +8,14 @@ import type {
 type Props = {
   completedToday: number;
   summary?: PuzzleManifestItem;
-  allComplete: boolean;
+  dailyAvailable: boolean;
+  onFree: () => void;
   loading: boolean;
   notice?: string;
   date: string;
   started: boolean;
   streak: number;
   week: WeeklyStreakStripDay[];
-  offline: boolean;
   loadError?: boolean;
   onRetry: () => void;
   onStart: () => void;
@@ -27,14 +27,14 @@ type Props = {
 export function TileHomeScreen({
   completedToday,
   summary,
-  allComplete,
+  dailyAvailable,
+  onFree,
   loading,
   notice,
   date,
   started,
   streak,
   week,
-  offline,
   loadError = false,
   onRetry,
   onStart,
@@ -43,6 +43,10 @@ export function TileHomeScreen({
   onSettings,
   onLicense,
 }: Props) {
+  const noticeRef = useRef<React.ElementRef<typeof View>>(null);
+  useEffect(() => {
+    if (notice) noticeRef.current?.focus?.();
+  }, [notice]);
   return (
     <ScrollView style={s.screen} contentContainerStyle={s.content}>
       <View style={s.nav}>
@@ -83,45 +87,38 @@ export function TileHomeScreen({
             </View>
           ))}
         </View>
-        <Text style={s.caption} accessibilityLiveRegion="polite">
-          {notice ||
-            (loading
-              ? t('불러오는 중')
-              : loadError
-                ? t('오프라인에서 풀 수 있는 판이 없어요.')
-                : !summary
-                  ? t(
-                      allComplete
-                        ? '모든 판을 완성했어요'
-                        : '지금 풀 수 있는 판이 없어요.',
-                    )
-                  : summary.date < date
-                    ? t('지난 판을 이어서 풀어보세요.')
-                    : offline
-                      ? t('연결이 어려워 저장된 퍼즐을 보여드려요.')
-                      : started
-                        ? t('고른 글자는 그대로, 이어서 완성해요.')
-                        : t('한 단어씩, 다음 판을 완성해요.'))}
-        </Text>
+        <View ref={noticeRef} tabIndex={notice ? 0 : -1}>
+          <Text style={s.caption} accessibilityLiveRegion="polite">
+          {notice || (loading ? t('새 판 준비 중')
+            : !dailyAvailable && !loadError ? t('오늘의 퍼즐을 더 받으려면 앱을 업데이트해 주세요.')
+            : started ? t('고른 글자는 그대로, 이어서 완성해요.')
+            : completedToday === 5 ? t('오늘의 퍼즐을 모두 완성했어요.')
+            : t('한 단어씩, 다음 판을 완성해요.'))}
+          </Text>
+        </View>
+        {loadError && (
+          <Pressable accessibilityRole="button" onPress={onRetry} style={s.link}>
+            <Text style={s.linkText}>{t('다시 불러오기')}</Text>
+          </Pressable>
+        )}
         <Pressable
           accessibilityRole="button"
-          disabled={loading || (!loadError && !summary && allComplete)}
+          accessibilityState={{ disabled: loading, busy: loading }}
+          disabled={loading}
           style={s.primary}
-          onPress={loadError || !summary ? onRetry : onStart}
+          onPress={summary ? onStart : onFree}
         >
           <Text style={s.primaryText}>
-            {loading
-              ? t('불러오는 중')
-              : loadError || (!summary && !allComplete)
-                ? t('다시 불러오기')
-                : !summary
-                  ? t('모두 완료')
-                  : started
-                    ? t('이어서 풀기')
-                    : t('다음 판 풀기')}{' '}
-            ›
+            {loading ? t('새 판 준비 중') : summary
+              ? t(started ? '이어서 풀기' : '오늘의 퍼즐 풀기')
+              : t('자유 풀기')}{' '}›
           </Text>
         </Pressable>
+        {summary && (
+          <Pressable accessibilityRole="button" disabled={loading} onPress={onFree} style={s.free}>
+            <Text style={s.linkText}>{t('자유 풀기')}</Text>
+          </Pressable>
+        )}
       </View>
       <View style={s.streak}>
         <Text style={s.streakTitle}>
@@ -283,6 +280,7 @@ const s = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  free: { minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   primaryText: { fontSize: 15, fontWeight: '700', color: '#fffdf5' },
   streak: { marginTop: 25, marginHorizontal: 5 },
   streakTitle: { fontSize: 11, color: '#677e5d', fontWeight: '600' },

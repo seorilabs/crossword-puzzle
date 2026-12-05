@@ -1,5 +1,14 @@
 import type { ContentLanguage } from "./dailyLanguage.ts";
 export const englishCopy: Record<string, string> = {
+  "자유 풀기": "Free play",
+  "다음 자유 퍼즐 풀기": "Play next free puzzle",
+  "오늘의 퍼즐 풀기": "Play today’s puzzle",
+  "새 판 준비 중": "Preparing a puzzle",
+  "오늘의 퍼즐을 모두 완성했어요.": "You’ve completed today’s puzzles.",
+  "오늘의 퍼즐을 더 받으려면 앱을 업데이트해 주세요.": "Update the app for more daily puzzles.",
+  "자유 풀기 기록": "Free play history",
+  "일일 퍼즐": "Daily puzzles",
+  "{0}판 완료": "{0} puzzles completed",
   "지금 풀 수 있는 판이 없어요.":
     "No playable puzzles are available right now.",
   "퍼즐을 불러오거나 저장하지 못했어요. 다시 눌러주세요.":

@@ -526,8 +526,10 @@ assertIncludes(
   "normalizePuzzleIdentifiers",
   webPuzzleRepositoryPath,
 );
-assertIncludes(mobileApp, "normalizePuzzleManifestIdentifiers", mobileAppPath);
-assertIncludes(mobileApp, "normalizePuzzleIdentifiers", mobileAppPath);
+const localPuzzleRepositoryPath = "packages/crossword-core/src/localPuzzleRepository.ts";
+const localPuzzleRepository = read(localPuzzleRepositoryPath);
+assertIncludes(localPuzzleRepository, "normalizePuzzleIdentifiers", localPuzzleRepositoryPath);
+assertIncludes(mobileApp, "createLocalPuzzleRepository", mobileAppPath);
 for (const key of [
   "next_puzzle_id",
   "pack_id",
