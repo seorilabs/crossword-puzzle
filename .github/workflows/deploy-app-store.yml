@@ -77,4 +77,5 @@ jobs:
         npm ci
         npm ci --prefix apps/mobile
       firebase_restore_script: scripts/restore-mobile-firebase-config.mjs
+      use_xcode_27: true
       timeout_minutes: 60

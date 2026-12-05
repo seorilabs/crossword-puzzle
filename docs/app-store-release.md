@@ -4,6 +4,8 @@
 
 공개 저장소인 `crossword-puzzle`의 iOS archive와 App Store Connect 업로드는 GitHub-hosted macOS에서 중앙 `rn-deploy-app-store.yml@main`으로 실행한다. 앱의 `.github/workflows/deploy-app-store.yml`에 exact stable 태그와 `upload`를 전달한다. 중앙 정책상 private 저장소는 Xcode Cloud 경로를 사용한다.
 
+이 호출자는 Xcode 27 러너를 사용한다. 워크플로는 선택된 iOS SDK와 실제 아카이브의 SDK가 27 이상인지 업로드 전에 확인한다. 앱의 최소 지원 버전은 iOS 15.1이다. [Apple의 SDK 요건](https://developer.apple.com/news?id=k1mtkt1k)
+
 설치된 기존 배포 인증서와 앱 전용 프로파일로 수동 서명하며 새 인증서를 자동 발급하지 않는다. 중앙 PR [#313](https://github.com/seorilabs/.github/pull/313)부터 archive 단계가 프로파일 이름을 `IOS_PROVISIONING_PROFILE_NAME`에도 전달한다. 이 앱은 Release 구성에서 해당 변수를 읽는다. 프로파일의 앱 식별자와 Game Center 권한도 일치해야 한다.
 
 v1.2.0 (1002000)은 2026-10-24 09:25 KST에 App Review로 접수됐고 심사 대기 중이다. 개인정보 8개 신고와 최종 한국어 문구, 스크린샷 6장 및 빌드 연결을 재조회했다. 승인 후 수동 공개가 남아 있다.
