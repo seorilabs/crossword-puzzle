@@ -168,6 +168,7 @@ import {
   refreshMobileReturnReminderSchedule,
 } from './mobileReturnReminder';
 import {
+  discardUnopenedPuzzle,
   listArchivedPuzzles,
   loadArchivedPuzzle,
   saveArchivedPuzzle,
@@ -2188,10 +2189,12 @@ function AppContent() {
     const requestEpoch = puzzleLaunchEpoch.current;
     const isCurrentRequest = () =>
       requestEpoch === puzzleLaunchEpoch.current && currentRouteRef.current === routeAtStart;
+    let unopenedFree: Puzzle | undefined;
     try {
       const startedAt = puzzleGenerationTime();
       const prepared = puzzleId == null ? await localPuzzleRepository.prepareFree() : null;
       if (!isCurrentRequest()) return;
+      unopenedFree = prepared?.puzzle;
       const targetId = puzzleId ?? prepared?.puzzle.puzzleId;
       const session = targetId ? await loadPuzzleSession(targetId, puzzlePack, prepared?.puzzle) : null;
       if (!isCurrentRequest()) return;
@@ -2227,12 +2230,25 @@ function AppContent() {
         nextMission = { ...startMissionAttempt(nextMission), pausedMs: 0, pausedAt: null };
       }
       if (!isCurrentRequest()) return;
-      await savePuzzleSnapshot(session.nextPuzzle, { required: true, startedAt: nextMission.lastStartedAt });
+      if (unopenedFree) {
+        await saveArchivedPuzzle(unopenedFree, { required: true, prepareLaunch: true });
+      } else {
+        await savePuzzleSnapshot(session.nextPuzzle, { required: true, startedAt: nextMission.lastStartedAt });
+      }
       if (!isCurrentRequest()) return;
       await AsyncStorage.setItem(getMissionKey(nextMission.date, nextMission.puzzleId), JSON.stringify(nextMission));
       if (!isCurrentRequest()) return;
-      if (prepared) await localPuzzleRepository.rememberFree(session.nextPuzzle);
-      if (!isCurrentRequest()) return;
+      if (unopenedFree) {
+        await saveArchivedPuzzle(unopenedFree, {
+          required: true,
+          startedAt: nextMission.lastStartedAt,
+          canPublishLaunch: isCurrentRequest,
+        });
+        if (!isCurrentRequest()) return;
+        unopenedFree = undefined;
+        void localPuzzleRepository.rememberFree(session.nextPuzzle).catch(() => {});
+        void refreshPuzzleArchive();
+      }
       if (startAttempt) trackNewMission(session.nextPuzzle, nextMission, summary);
       applyPuzzleSession(session, true);
       setMission(nextMission);
@@ -2261,6 +2277,12 @@ function AppContent() {
     } catch {
       if (isCurrentRequest()) setNotice(t('퍼즐을 불러오거나 저장하지 못했어요. 다시 눌러주세요.'));
     } finally {
+      if (unopenedFree && !isCurrentRequest()) {
+        await Promise.allSettled([
+          discardUnopenedPuzzle(unopenedFree.puzzleId),
+          AsyncStorage.removeItem(getMissionKey(unopenedFree.date, unopenedFree.puzzleId)),
+        ]);
+      }
       puzzleStartRef.current = false;
       setPuzzleStarting(false);
       setIsLoading(false);

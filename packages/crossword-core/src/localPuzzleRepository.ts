@@ -152,6 +152,7 @@ export function createLocalPuzzleRepository(options: {
       }
     | undefined;
   let generationEpoch = 0;
+  let freeHistoryWrite = Promise.resolve();
   let generatedDaily:
     | { puzzleId: string; result: Promise<Puzzle | null> }
     | undefined;
@@ -286,7 +287,7 @@ export function createLocalPuzzleRepository(options: {
     const seed = Math.floor(Math.random() * 0x100000000);
     const suffix = Math.floor(Math.random() * 0x100000000).toString(36);
     const puzzleId = `${language}-free-${Date.now().toString(36)}-${seed.toString(36)}${suffix}`;
-    const result = Promise.all([pack(), readFreeHistory()])
+    const result = Promise.all([pack(), freeHistoryWrite.then(readFreeHistory)])
       .then(([data, history]) =>
         createLocalFree({
           language,
@@ -310,22 +311,26 @@ export function createLocalPuzzleRepository(options: {
     return result;
   }
 
-  async function rememberFree(puzzle: Puzzle) {
+  function rememberFree(puzzle: Puzzle) {
+    pendingFree = undefined;
     const entry = {
       hash: puzzleAnswerLayoutHash(puzzle),
       answers: puzzle.entries.map((word) => word.answer),
     };
-    const history = await readFreeHistory();
-    await storage.write(
-      historyKey,
-      JSON.stringify(
-        [
-          entry,
-          ...history.filter((previous) => previous.hash !== entry.hash),
-        ].slice(0, 50),
-      ),
-    );
-    pendingFree = undefined;
+    const write = freeHistoryWrite.then(async () => {
+      const history = await readFreeHistory();
+      await storage.write(
+        historyKey,
+        JSON.stringify(
+          [
+            entry,
+            ...history.filter((previous) => previous.hash !== entry.hash),
+          ].slice(0, 50),
+        ),
+      );
+    });
+    freeHistoryWrite = write.catch(() => {});
+    return write;
   }
 
   return {

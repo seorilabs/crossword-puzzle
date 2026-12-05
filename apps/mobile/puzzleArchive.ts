@@ -17,6 +17,8 @@ export type PuzzleArchiveRecord = {
 
 export type PuzzleArchiveSaveOptions = {
   required?: boolean;
+  prepareLaunch?: boolean;
+  canPublishLaunch?: () => boolean;
   completedAt?: string;
   hintCount?: number;
   revealUsed?: boolean;
@@ -147,6 +149,7 @@ export async function loadArchivedPuzzle(puzzleId: string) {
 }
 
 export async function listArchivedPuzzles() {
+  await archivePublication;
   const index = await loadArchiveIndex();
   const loadedEntries = await Promise.all(
     index.map(async puzzleId => ({
@@ -195,11 +198,25 @@ async function persistArchivedPuzzle(
   if (revealUsed != null) {
     nextRecord.revealUsed = revealUsed;
   }
+  const recordKey = getArchiveKey(puzzle.puzzleId);
+  if (options.prepareLaunch) {
+    await AsyncStorage.setItem(recordKey, JSON.stringify(nextRecord));
+    return;
+  }
   const currentIndex = await loadArchiveIndex(options.required);
   const candidates = [
     puzzle.puzzleId,
     ...currentIndex.filter(puzzleId => puzzleId !== puzzle.puzzleId),
   ];
+  if (options.canPublishLaunch) {
+    await AsyncStorage.setItem(recordKey, JSON.stringify(nextRecord));
+    if (!options.canPublishLaunch()) return;
+    await AsyncStorage.setItem(ARCHIVE_INDEX_KEY, JSON.stringify(candidates));
+    if (!options.canPublishLaunch()) {
+      await AsyncStorage.setItem(ARCHIVE_INDEX_KEY, JSON.stringify(currentIndex));
+    }
+    return;
+  }
   const preserved = await Promise.all(candidates.slice(ARCHIVE_INDEX_LIMIT).map(async puzzleId => {
     const record = await loadArchivedPuzzle(puzzleId);
     return !record || (record.startedAt && !record.completedAt) ? puzzleId : null;
@@ -211,7 +228,7 @@ async function persistArchivedPuzzle(
   );
 
   try {
-    await AsyncStorage.setItem(getArchiveKey(puzzle.puzzleId), JSON.stringify(nextRecord));
+    await AsyncStorage.setItem(recordKey, JSON.stringify(nextRecord));
     await AsyncStorage.setItem(ARCHIVE_INDEX_KEY, JSON.stringify(nextIndex));
   } catch (error) {
     if (options.required) throw error;
@@ -222,9 +239,26 @@ async function persistArchivedPuzzle(
 }
 
 let archiveWrite = Promise.resolve();
+let archivePublication = Promise.resolve();
 
 export function saveArchivedPuzzle(puzzle: Puzzle, options: PuzzleArchiveSaveOptions = {}) {
   const write = archiveWrite.then(() => persistArchivedPuzzle(puzzle, options));
+  archiveWrite = write.catch(() => {});
+  // Readers can load other saved games during preparation. A published index
+  // stays private until the write and any cancel rollback both finish.
+  if (options.canPublishLaunch) archivePublication = archiveWrite;
+  return write;
+}
+
+export function discardUnopenedPuzzle(puzzleId: string) {
+  const write = archiveWrite.then(async () => {
+    const index = await loadArchiveIndex(true);
+    if (index.includes(puzzleId)) {
+      const retained = index.filter(id => id !== puzzleId);
+      await AsyncStorage.setItem(ARCHIVE_INDEX_KEY, JSON.stringify(retained));
+    }
+    await AsyncStorage.removeItem(getArchiveKey(puzzleId));
+  });
   archiveWrite = write.catch(() => {});
   return write;
 }

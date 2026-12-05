@@ -151,6 +151,54 @@ test('기록으로 이동한 뒤에 완료된 시작 저장은 화면을 되돌�
   }
 });
 
+test.each(['board', 'mission', 'index'])('자유 판 %s 저장 중 취소하면 기록에 남지 않는다', async delayedWrite => {
+  const fallback = require('../../../packages/crossword-core/data/local-puzzles/ko.json').fallback[0];
+  loadPack.mockResolvedValue({ ...bundledPack([]), fallback: [fallback] });
+  const previous = createPuzzle('older-player-save');
+  await saveArchivedPuzzle(previous, { startedAt: '2026-06-01T00:00:00.000Z' });
+  const previousRecord = await AsyncStorage.getItem(getArchiveKey(previous.puzzleId));
+  const setItem = jest.mocked(AsyncStorage.setItem);
+  const save = setItem.getMockImplementation()!;
+  let releaseSave!: () => void;
+  const pending = new Promise<void>(resolve => { releaseSave = resolve; });
+  let freeId: string | undefined;
+  const waiting = jest.fn();
+  setItem.mockImplementation(async (key, value) => {
+    if (key.startsWith(getArchiveKey('ko-free-'))) freeId = key.split(':').at(-1);
+    const isTarget = freeId && (
+      (delayedWrite === 'board' && key === getArchiveKey(freeId)) ||
+      (delayedWrite === 'mission' && key.includes(':mission:') && key.endsWith(freeId)) ||
+      (delayedWrite === 'index' && key === ARCHIVE_INDEX_KEY && value.includes(freeId))
+    );
+    if (isTarget && !waiting.mock.calls.length) {
+      waiting();
+      await pending;
+    }
+    return save(key, value);
+  });
+  let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
+  try {
+    await ReactTestRenderer.act(async () => {
+      renderer = ReactTestRenderer.create(<App />);
+    });
+    const home = renderer!.root.findByType(TileHomeScreen);
+    await ReactTestRenderer.act(async () => home.props.onFree());
+    expect(waiting).toHaveBeenCalledTimes(1);
+    await ReactTestRenderer.act(async () => home.props.onResume());
+    await ReactTestRenderer.act(async () => releaseSave());
+    const keys = await AsyncStorage.getAllKeys();
+    expect(keys.some(key => key.endsWith(freeId!))).toBe(false);
+    expect(await AsyncStorage.getItem('crossword-puzzle:free-history:v1:ko')).toBeNull();
+    expect((await listArchivedPuzzles()).map(record => record.puzzleId)).toEqual([previous.puzzleId]);
+    expect(await AsyncStorage.getItem(getArchiveKey(previous.puzzleId))).toBe(previousRecord);
+    expect(renderer!.root.findAllByProps({ testID: `resume-puzzle-${freeId}` })).toHaveLength(0);
+  } finally {
+    releaseSave();
+    setItem.mockImplementation(save);
+    ReactTestRenderer.act(() => renderer?.unmount());
+  }
+});
+
 test('홈에서 다시 불러오면 기존 확정 글자와 과거 힌트 값을 보존한다', async () => {
   const today = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Seoul',

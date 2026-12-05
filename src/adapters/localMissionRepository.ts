@@ -14,6 +14,7 @@ import { computeConsecutiveStreakDays } from "../../packages/crossword-core/src/
 type KeyValueStorage = {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
+  removeItem?(key: string): void;
 };
 
 type LocalMissionRepositoryOptions = {
@@ -250,6 +251,10 @@ export function createLocalMissionRepository({
       } catch (error) {
         if (required) throw error;
       }
+    },
+
+    async removeMission(date, puzzleId) {
+      storage?.removeItem?.(getMissionKey(keyPrefix, date, puzzleId));
     },
   };
 }
