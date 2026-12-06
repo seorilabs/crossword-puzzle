@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "level": "L1",
+  "baseline": "7a7842cb2ac053088978defc13ae2c7cb297f203",
+  "changedFeatures": ["puzzle-pack-generation", "puzzle-pack-monitoring"],
+  "environments": ["dev"],
+  "redesign": false,
+  "foundationRerun": false,
+  "floorOverrides": [],
+  "release": {
+    "markets": ["service"],
+    "until": "public"
+  }
+}

@@ -246,8 +246,23 @@ const MUTABLE_PACK_JSON_PATHS = new Set([
   "/puzzles/en/manifest.json",
   "/puzzles/en/prior-answer-history.json",
 ]);
-async function assertPublishedPuzzlesUnchanged({ versionName, files, token }) {
-  const staged = new Map(files.map((file) => [file.path, file.hash]));
+const GZIP_OS_OFFSET = 9;
+const HOSTING_GZIP_OS_CODES = [3, 19]; // Unix and macOS
+
+function matchesIssuedGzip(staged, publishedHash) {
+  if (staged.hash === publishedHash) return true;
+
+  // Hosting stores the hash of the gzip stream. The publisher has run on both
+  // Linux and macOS, which can write different OS bytes for identical content.
+  const gzip = Buffer.from(staged.gzipped);
+  return HOSTING_GZIP_OS_CODES.some((os) => {
+    gzip[GZIP_OS_OFFSET] = os;
+    return createHash("sha256").update(gzip).digest("hex") === publishedHash;
+  });
+}
+
+async function selectFilesToPublish({ versionName, files, token }) {
+  const staged = new Map(files.map((file) => [file.path, file]));
   let pageToken;
   do {
     const query = new URLSearchParams({ status: "ACTIVE", pageSize: "1000" });
@@ -257,17 +272,23 @@ async function assertPublishedPuzzlesUnchanged({ versionName, files, token }) {
       { token },
     );
     for (const file of page.files ?? []) {
+      const candidate = staged.get(file.path);
       if (
-        file.path.startsWith("/puzzles/") &&
-        file.path.endsWith(".json") &&
-        !MUTABLE_PACK_JSON_PATHS.has(file.path) &&
-        staged.has(file.path) &&
-        staged.get(file.path) !== file.hash
+        !candidate ||
+        !file.path.endsWith(".json") ||
+        MUTABLE_PACK_JSON_PATHS.has(file.path)
       )
+        continue;
+
+      if (!matchesIssuedGzip(candidate, file.hash))
         throw new Error(`Refusing to replace an issued puzzle: ${file.path}`);
+
+      // The clone already contains the issued bytes and their original hash.
+      staged.delete(file.path);
     }
     pageToken = page.nextPageToken;
   } while (pageToken);
+  return [...staged.values()];
 }
 
 async function cloneLiveVersion({ site, sourceVersion, token }) {
@@ -326,10 +347,10 @@ export async function deployHosting({ options, token }) {
 
   // This publisher owns puzzle content only. Bundled web assets must never replace
   // newer live assets merely because they were copied into the job image.
-  const files = (await collectFiles(options.publicDir)).filter((file) =>
+  const stagedFiles = (await collectFiles(options.publicDir)).filter((file) =>
     file.path.startsWith("/puzzles/"),
   );
-  if (!files.length)
+  if (!stagedFiles.length)
     throw new Error(`No puzzle hosting files found in ${options.publicDir}.`);
   const baseline = await getLiveHostingRelease({ site: options.site, token });
   if (options.expectedRelease && options.expectedRelease !== baseline.name)
@@ -343,9 +364,9 @@ export async function deployHosting({ options, token }) {
       "Cannot preserve the current finalized Hosting configuration",
     );
 
-  await assertPublishedPuzzlesUnchanged({
+  const files = await selectFilesToPublish({
     versionName: baseline.version.name,
-    files,
+    files: stagedFiles,
     token,
   });
 

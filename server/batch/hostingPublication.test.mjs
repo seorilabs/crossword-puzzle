@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { gzipSync } from "node:zlib";
 import { test } from "node:test";
 import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -9,6 +11,7 @@ function hostingApi({
   changedRelease = false,
   failedUpload = false,
   failedClone = false,
+  issuedFiles = {},
 } = {}) {
   const calls = [];
   const oldConfig = {
@@ -30,6 +33,7 @@ function hostingApi({
           "/puzzles/en/issued.json": "issued-en",
           "/puzzles/26102600.json": "issued-numeric",
           "/puzzles/2026-05-25-normal-original.json": "issued-legacy",
+          ...issuedFiles,
         },
       },
     ],
@@ -196,6 +200,30 @@ test("AC-2 upload or clone failure leaves the current live release intact", asyn
     );
     assert.equal(api.release, undefined);
   }
+});
+
+test("AC-2 gzip OS metadata differences retain the exact issued Hosting file", async () => {
+  const puzzlePath = "/puzzles/en/en-20261209-1.json";
+  const puzzle = '{"puzzleId":"en-20261209-1","grid":[["A"]]}\n';
+  const publishedGzip = gzipSync(puzzle);
+  publishedGzip[9] = publishedGzip[9] === 3 ? 19 : 3;
+  const publishedHash = createHash("sha256")
+    .update(publishedGzip)
+    .digest("hex");
+  const api = hostingApi({ issuedFiles: { [puzzlePath]: publishedHash } });
+
+  await withPublication(api, async (options) => {
+    await writeFile(path.join(options.publicDir, puzzlePath.slice(1)), puzzle);
+    await deployHosting({ options, token: "test-token" });
+  });
+
+  assert.equal(api.release.files[puzzlePath], publishedHash);
+  assert.ok(api.release.files["/puzzles/manifest.json"]);
+  assert.ok(
+    api.calls
+      .filter((call) => call.path.endsWith(":populateFiles"))
+      .every((call) => !Object.hasOwn(call.body.files, puzzlePath)),
+  );
 });
 
 test("AC-2 published language puzzle identities cannot be overwritten by a later staged board", async () => {
